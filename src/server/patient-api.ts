@@ -25,5 +25,14 @@ export function patientErrorResponse(error: unknown): NextResponse | undefined {
   if (error instanceof PatientDomainError) {
     return NextResponse.json({ error: error.code }, { status: ERROR_STATUS[error.code] ?? 400 });
   }
+  // Structural fallback: the patient stores are globalThis-pinned and
+  // may belong to another Next.js module layer whose PatientDomainError
+  // class is a distinct copy (see lib/patient.ts).
+  if (error instanceof Error && error.name === "PatientDomainError") {
+    const code = (error as { code?: unknown }).code;
+    if (typeof code === "string" && code in ERROR_STATUS) {
+      return NextResponse.json({ error: code }, { status: ERROR_STATUS[code] });
+    }
+  }
   return undefined;
 }

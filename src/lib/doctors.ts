@@ -67,6 +67,8 @@ function matchesQuery(doctor: Doctor, q: string): boolean {
 
 export function filterDoctors(doctors: Doctor[], filters: DoctorFilters): Doctor[] {
   return doctors.filter((doctor) => {
+    // Phase 5: deactivated doctors disappear from public discovery.
+    if (doctor.active === false) return false;
     if (!matchesQuery(doctor, filters.q)) return false;
     if (filters.specialty && doctor.specialtyId !== filters.specialty) return false;
     if (filters.city && doctor.cityId !== filters.city) return false;

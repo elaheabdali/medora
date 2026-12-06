@@ -1,9 +1,18 @@
-import type { Clinic, Doctor, LocalizedText, Specialty } from "./types";
+import { deriveSlots } from "./schedule";
+import type { Clinic, DaySchedule, Doctor, LocalizedText, Specialty } from "./types";
 
 /**
  * Phase 1 seed data (in-memory; Prisma/Neon arrives in a later phase).
  * 3 clinics (tenants), 8 specialties, 5 cities, 5 insurers, 14 doctors.
  * All display fields are bilingual so both locales render real content.
+ *
+ * Phase 5 note: CLINICS and DOCTORS are the live directory records, not
+ * frozen fixtures — the doctor/clinic panels mutate them through the
+ * helpers at the bottom of this file (schedule edits, doctor add /
+ * deactivate, clinic settings), and because discovery, the tenant layer
+ * and the booking engine all read through `getDoctor` / `getClinic` /
+ * these arrays, a panel edit is immediately visible everywhere. The
+ * arrays themselves are never reassigned, only their records change.
  */
 
 export const CITIES: { id: string; name: LocalizedText }[] = [
@@ -33,7 +42,8 @@ export const SPECIALTIES: Specialty[] = [
   { id: "internal", name: { fa: "داخلی", en: "Internal Medicine" }, icon: "activity" },
 ];
 
-export const CLINICS: Clinic[] = [
+function createClinics(): Clinic[] {
+  return [
   {
     id: "pars-clinic",
     name: { fa: "کلینیک پارس", en: "Pars Clinic" },
@@ -42,6 +52,7 @@ export const CLINICS: Clinic[] = [
     address: { fa: "تهران، خیابان ولیعصر، بالاتر از پارک ساعی، پلاک ۲۴۰۰", en: "2400 Valiasr St, above Saee Park, Tehran" },
     phone: "021-88770011",
     rating: 4.7,
+    insurances: ["tamin", "khadamat", "niroo", "dana", "asia"],
   },
   {
     id: "mehr-clinic",
@@ -51,6 +62,7 @@ export const CLINICS: Clinic[] = [
     address: { fa: "مشهد، بلوار احمدآباد، نبش خیابان عدالت", en: "Ahmadabad Blvd, corner of Edalat St, Mashhad" },
     phone: "051-38440022",
     rating: 4.5,
+    insurances: ["tamin", "khadamat", "dana"],
   },
   {
     id: "sina-clinic",
@@ -60,8 +72,10 @@ export const CLINICS: Clinic[] = [
     address: { fa: "اصفهان، خیابان شمس‌آبادی، ساختمان پزشکان سینا", en: "Shamsabadi St, Sina Medical Building, Isfahan" },
     phone: "031-32220033",
     rating: 4.6,
+    insurances: ["khadamat", "asia", "dana"],
   },
-];
+  ];
+}
 
 /**
  * Working-hours blocks (Phase 3 model): a block is a start/end pair plus a
@@ -74,20 +88,6 @@ const EVENING = { start: "16:00", end: "19:00" };
 /** Weekday numbers: 0 Sun, 1 Mon, 2 Tue, 3 Wed, 4 Thu, 5 Fri, 6 Sat. */
 const SAT_TO_WED = [6, 0, 1, 2, 3];
 const SAT_TO_THU = [6, 0, 1, 2, 3, 4];
-
-function deriveSlots(start: string, end: string, slotMinutes: number): string[] {
-  const toMinutes = (hhmm: string) => {
-    const [h, m] = hhmm.split(":").map(Number);
-    return h * 60 + m;
-  };
-  const slots: string[] = [];
-  for (let t = toMinutes(start); t + slotMinutes <= toMinutes(end); t += slotMinutes) {
-    const h = String(Math.floor(t / 60)).padStart(2, "0");
-    const m = String(t % 60).padStart(2, "0");
-    slots.push(`${h}:${m}`);
-  }
-  return slots;
-}
 
 function schedule(days: number[], block: { start: string; end: string }) {
   return [0, 1, 2, 3, 4, 5, 6].map((weekday) => {
@@ -102,7 +102,8 @@ function schedule(days: number[], block: { start: string; end: string }) {
   });
 }
 
-export const DOCTORS: Doctor[] = [
+function createDoctors(): Doctor[] {
+  return [
   {
     id: "dr-sara-mohammadi",
     name: { fa: "دکتر سارا محمدی", en: "Dr. Sara Mohammadi" },
@@ -383,7 +384,27 @@ export const DOCTORS: Doctor[] = [
     weeklySchedule: schedule(SAT_TO_THU, MORNING),
     bookedSeed: 19,
   },
-];
+  ];
+}
+
+/**
+ * The live directory arrays, pinned to `globalThis`.
+ *
+ * Why: in a Next.js production build, React Server Components and
+ * route handlers run in separate module layers of the same process and
+ * can each instantiate this module — two copies of the directory would
+ * silently diverge (a settings edit in an API route would never reach
+ * a server-rendered page). Pinning the arrays on globalThis (the same
+ * pattern Prisma uses for its client) guarantees exactly one shared
+ * directory per process. Phase 8 replaces this with the database.
+ */
+const directoryGlobal = globalThis as unknown as {
+  __medoraClinics?: Clinic[];
+  __medoraDoctors?: Doctor[];
+};
+
+export const CLINICS: Clinic[] = (directoryGlobal.__medoraClinics ??= createClinics());
+export const DOCTORS: Doctor[] = (directoryGlobal.__medoraDoctors ??= createDoctors());
 
 export function getClinic(id: string): Clinic {
   const clinic = CLINICS.find((c) => c.id === id);
@@ -407,4 +428,60 @@ export function insuranceName(id: string): LocalizedText {
 
 export function cityName(id: string): LocalizedText {
   return CITIES.find((c) => c.id === id)?.name ?? { fa: id, en: id };
+}
+
+/* ------------------------------------------------------------------ */
+/* Phase 5 directory mutations                                         */
+/*                                                                     */
+/* The doctor/clinic panels write through these helpers only. They     */
+/* mutate the live records in place, so every reader (discovery, the   */
+/* booking engine, the tenant layer, doctor pages) sees the change on  */
+/* its next read — there is no second copy of the directory to sync.   */
+/* Authorisation is the caller's job (see lib/staff.ts); these helpers */
+/* only perform the write.                                             */
+/* ------------------------------------------------------------------ */
+
+/** A doctor is bookable/discoverable unless explicitly deactivated. */
+export function isDoctorActive(doctor: Doctor): boolean {
+  return doctor.active !== false;
+}
+
+/** Replace a doctor's weekly schedule (slots already derived). */
+export function updateDoctorSchedule(doctorId: string, weeklySchedule: DaySchedule[]): Doctor | undefined {
+  const doctor = DOCTORS.find((d) => d.id === doctorId);
+  if (!doctor) return undefined;
+  doctor.weeklySchedule = weeklySchedule.map((d) => ({ ...d, slots: [...d.slots] }));
+  return doctor;
+}
+
+/** Add a new doctor record to the directory (used by the clinic panel). */
+export function addDoctor(doctor: Doctor): Doctor {
+  DOCTORS.push(doctor);
+  return doctor;
+}
+
+/** Activate/deactivate a doctor; returns the updated record. */
+export function setDoctorActive(doctorId: string, active: boolean): Doctor | undefined {
+  const doctor = DOCTORS.find((d) => d.id === doctorId);
+  if (!doctor) return undefined;
+  doctor.active = active;
+  return doctor;
+}
+
+export interface ClinicSettingsPatch {
+  name?: LocalizedText;
+  address?: LocalizedText;
+  phone?: string;
+  insurances?: string[];
+}
+
+/** Apply a clinic settings patch (own-clinic checks live in lib/staff.ts). */
+export function updateClinic(clinicId: string, patch: ClinicSettingsPatch): Clinic | undefined {
+  const clinic = CLINICS.find((c) => c.id === clinicId);
+  if (!clinic) return undefined;
+  if (patch.name) clinic.name = { ...patch.name };
+  if (patch.address) clinic.address = { ...patch.address };
+  if (patch.phone) clinic.phone = patch.phone;
+  if (patch.insurances) clinic.insurances = [...patch.insurances];
+  return clinic;
 }

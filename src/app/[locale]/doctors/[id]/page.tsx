@@ -18,7 +18,7 @@ export default async function DoctorDetailPage({
   setRequestLocale(locale);
   const loc = locale as "fa" | "en";
   const doctor = getDoctor(id);
-  if (!doctor) notFound();
+  if (!doctor || doctor.active === false) notFound();
 
   const t = await getTranslations("DoctorDetail");
   const td = await getTranslations("Doctors");

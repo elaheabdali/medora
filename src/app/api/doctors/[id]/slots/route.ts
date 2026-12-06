@@ -12,7 +12,8 @@ import { getDoctor } from "@/lib/seed";
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const doctor = getDoctor(id);
-  if (!doctor) return NextResponse.json({ error: "not_found" }, { status: 404 });
+  // Deactivated doctors (Phase 5) are gone from the public surface.
+  if (!doctor || doctor.active === false) return NextResponse.json({ error: "not_found" }, { status: 404 });
 
   const dateParam = new URL(req.url).searchParams.get("date") ?? "";
   const day = parseDateKey(dateParam);

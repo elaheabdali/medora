@@ -157,6 +157,64 @@ as the source of truth for discovery filters.
   memory, so events only reach subscribers on the same instance;
   Phase 8 replaces the store with the database.
 
+## Phase 5 — what is in this build
+
+- **Doctor panel (full)** — the doctor's own queue (today / upcoming /
+  history, own appointments only), their patient list (distinct patients
+  with visit counts and last visit, derived from the real appointment
+  store), and **working-hours management**: the doctor edits their
+  weekly schedule (days, start/end, slot length) and the change flows
+  into the real slot engine — discovery, the slots/availability
+  endpoints and booking generate from the new hours on the next read.
+  **Schedule-edit behaviour for existing bookings:** future bookings
+  whose slot the new schedule no longer offers are *surfaced* in the
+  response and the UI as an affected-bookings warning; they are never
+  deleted, moved or cancelled by the edit — they keep holding their
+  original slots until the patient reschedules or cancels.
+- **Complete visit + prescription** — the appointment's own doctor
+  marks a booked/checked-in visit completed and writes a structured
+  prescription into the same RecordStore the patient reads in their
+  Phase 4 medical record. The patient is notified (`visit_completed`,
+  plus `prescription_ready` when a prescription was written).
+  Completing a cancelled appointment is a `409 already_cancelled`;
+  another doctor's appointment is `403 not_owner` (same clinic) or
+  `403 tenant_access_denied` (another clinic).
+- **Clinic panel (secretary, full)** — today's reception queue for the
+  secretary's clinic only, with **check-in**: the lifecycle is now
+  `booked → checked_in → completed` (plus `booked → cancelled`). A
+  checked-in appointment still holds its slot and can no longer be
+  cancelled or rescheduled by the patient — the booking engine answers
+  `409 already_checked_in`. Check-in notifies the patient.
+- **Clinic doctor management** — the secretary lists the clinic's
+  doctors, adds a new doctor (name, specialty, fee, visit types,
+  insurances) who appears in public discovery immediately with
+  generated availability, and deactivates/reactivates doctors. A
+  deactivated doctor disappears from discovery and the doctor page,
+  the slots/availability endpoints answer `404`, and new bookings are
+  rejected (`409 doctor_inactive`) — existing appointments remain.
+- **Clinic settings** — name, address, phone and accepted insurances
+  for the secretary's own clinic, reflected in discovery and doctor
+  pages on their next read.
+- **Tenant isolation, extended** — every Phase 5 function derives its
+  scope from the signed-in user record: a doctor has no doctor-id input
+  to forge (a mismatched one in a request body is rejected `403`), a
+  secretary's queue/check-ins/doctor management/settings can neither
+  read nor affect another clinic (`403 tenant_access_denied`, zero
+  effect), and a doctor's queue is own-only even inside the same
+  clinic. New isolation tests cover queue scoping, schedule ownership,
+  prescription-write ownership, check-in scoping, doctor
+  add/deactivate scoping and settings scoping.
+- **One shared in-memory directory** — Phase 5 is the first phase where
+  API routes *mutate* data that server-rendered pages read (clinic
+  settings on the doctor page, the doctor list in discovery). The
+  directory arrays and all stores are therefore pinned to `globalThis`
+  (the pattern Prisma uses for its client): a Next.js production build
+  can give RSC and route-handler layers separate module instances, and
+  the pin guarantees exactly one shared directory/store per process.
+  For the same reason the API error mappers recognise domain errors
+  structurally (name + code), not only by `instanceof`. Phase 8
+  replaces all of this with the database.
+
 ## Stack
 
 Next.js · React · TypeScript (strict) · Tailwind CSS · next-intl ·
@@ -173,46 +231,63 @@ npm run build      # production build
 npm run start      # production server
 ```
 
-## Verification (Phase 4, measured)
+## Verification (Phase 5, measured)
 
-- Unit tests: **98 passed / 98** (Vitest) — the 78 Phase 1–3 tests
-  plus 20 Phase 4 tests: national-code checksum, profile validation
-  and persistence, document validation (mime/size/emptiness, data-URL
-  and size cross-checks), owner-only document delete, owner-only
-  prescription access, per-patient notification isolation, mark-read,
-  subscribe/push delivery, SSE frame format, and the
-  booking → notification + deduplicated reminder producers.
+- Unit tests: **117 passed / 117** (Vitest) — the 98 Phase 1–4 tests
+  plus 19 Phase 5 tests: doctor queue/patient scoping, schedule edit →
+  slot-engine effect (new hours change generated slots, a dropped day
+  yields none), affected-bookings surfacing without deletion,
+  schedule-edit ownership, check-in lifecycle (patient cancel and
+  reschedule of a checked-in appointment are rejected
+  `already_checked_in`), cross-clinic check-in rejection with zero
+  effect, complete + prescription (patient reads it, another patient
+  cannot; wrong doctor `not_owner`, foreign-clinic doctor rejected at
+  the tenant boundary, cancelled appointment `already_cancelled`,
+  invalid prescription completes nothing), doctor add → discovery,
+  deactivation → discovery hides the doctor and booking is rejected
+  `doctor_inactive`, cross-clinic deactivation rejection, settings
+  scoping — and 4 cross-layer error-recognition tests (a domain error
+  thrown by a store in another module layer still maps to the right
+  HTTP status/code).
 - `npm run typecheck` — clean. `npm run lint` — 0 errors (1
   pre-existing font warning from Phase 1).
-- Production build — passes; routes add the six patient endpoints
-  (`/api/patient/profile`, `/api/patient/record`,
-  `/api/patient/documents[/:id]`, `/api/patient/notifications`,
-  `/api/patient/notifications/stream`).
+- Production build — passes; routes add the eight staff endpoints
+  (`/api/doctor/queue`, `/api/doctor/patients`, `/api/doctor/schedule`,
+  `/api/doctor/appointments/:id/complete`, `/api/clinic/queue`,
+  `/api/clinic/appointments/:id/check-in`, `/api/clinic/doctors`,
+  `/api/clinic/doctors/:id/activation`, `/api/clinic/settings`).
 - Production server smoke check (with `DEMO_OTP=true`, HTTP +
   rendered-HTML structural checks — no live-browser visual check):
-  42/42 checks passed. The patient signs in via demo OTP; the panel
-  renders the dashboard, notifications, history and profile sections;
-  the record returns the 2 seeded completed visits across 2 clinics
-  with prescriptions and the seeded document; a profile edit persists
-  and an invalid national code is rejected
-  (`400 invalid_national_code`); a valid document upload is accepted
-  and listed (metadata only), an invalid mime is rejected
-  (`422 unsupported_type`), an oversize file is rejected
-  (`422 file_too_large`), and delete removes it (`404` on repeat);
-  the SSE stream delivers the `init` event and then the live
-  `appointment_booked` event for a booking made while connected, the
-  feed contains the deduplicated `appointment_reminder`, and
-  mark-read drives the unread count to 0; a doctor session gets
-  `403` on the record/documents APIs and an anonymous request `401`.
-  Phase 1–3 behaviour is re-checked on the same server: discovery
-  returns 200, the booking flow is intact, and the secretary's clinic
-  panel still contains no other clinic's data.
+  40/40 checks passed. The doctor signs in via demo OTP and sees their
+  own queue with zero other-doctor appointments; completing another
+  doctor's appointment is `403 not_owner`; a schedule edit surfaces
+  the affected booking and the public slots endpoint immediately
+  offers only the new hours (a forged `doctorId` in the request is
+  `403`); the secretary's queue is all own-clinic and the clinic panel
+  renders with zero foreign-clinic data; check-in flips the status,
+  a repeat is `409 already_checked_in`, and the patient's cancel of
+  the checked-in appointment is `409 already_checked_in`; the doctor
+  completes the visit with a prescription, and the patient sees that
+  prescription in their medical record plus the
+  `appointment_checked_in`, `visit_completed` and
+  `prescription_ready` notifications; a doctor added by the secretary
+  appears in public discovery, deactivation removes them (slots
+  endpoint `404`, booking rejected `409 doctor_inactive`); a clinic
+  phone edit is reflected on the doctor page and restored. Phase 1–4
+  spot checks pass (discovery 200, booking flow, patient panel,
+  notifications feed).
+
+Earlier phases were verified the same way at the time (Phase 4:
+98/98 tests and a 42/42 production smoke check, including live SSE
+delivery of an `appointment_booked` event; Phase 3: 78/78 tests and
+the full book → duplicate `409` → cancel → rebook → reschedule smoke
+flow).
 
 ## Roadmap
 
 Phase 1: scaffold + discovery ✓ · Phase 2: OTP auth + multi-tenancy +
 roles ✓ · Phase 3: Jalali booking engine ✓ · Phase 4: patient panel +
-medical record + live reminders ✓ · Phase 5: doctor/clinic panels ·
+medical record + live reminders ✓ · Phase 5: doctor/clinic panels ✓ ·
 Phase 6: payments + clinic
 subscriptions · Phase 7: telehealth visit room · Phase 8: hardening +
 launch.

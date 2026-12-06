@@ -217,6 +217,61 @@ export function notifyAppointmentEvent(
 }
 
 /**
+ * Phase 5 producer: reception checked the patient in. Called by the
+ * clinic check-in route after the store has committed the transition.
+ */
+export function notifyCheckIn(appointment: Appointment): PatientNotification {
+  const { doctorFa, doctorEn, when } = appointmentText(appointment);
+  return notificationStore.add({
+    patientId: appointment.patientId,
+    type: "appointment_checked_in",
+    appointmentId: appointment.id,
+    title: { fa: "پذیرش شما انجام شد", en: "Checked in" },
+    body: {
+      fa: `پذیرش شما برای نوبت با ${doctorFa} در ${when} ثبت شد.`,
+      en: `You are checked in for your appointment with ${doctorEn} on ${when}.`,
+    },
+  });
+}
+
+/**
+ * Phase 5 producer: the doctor completed the visit. Emits
+ * `visit_completed` always and `prescription_ready` when a prescription
+ * was written — the same prescription the patient reads in their
+ * medical record (Phase 4 RecordStore).
+ */
+export function notifyVisitCompleted(appointment: Appointment, withPrescription: boolean): PatientNotification[] {
+  const { doctorFa, doctorEn, when } = appointmentText(appointment);
+  const emitted = [
+    notificationStore.add({
+      patientId: appointment.patientId,
+      type: "visit_completed",
+      appointmentId: appointment.id,
+      title: { fa: "ویزیت شما کامل شد", en: "Visit completed" },
+      body: {
+        fa: `ویزیت شما با ${doctorFa} در ${when} کامل شد.`,
+        en: `Your visit with ${doctorEn} on ${when} is completed.`,
+      },
+    }),
+  ];
+  if (withPrescription) {
+    emitted.push(
+      notificationStore.add({
+        patientId: appointment.patientId,
+        type: "prescription_ready",
+        appointmentId: appointment.id,
+        title: { fa: "نسخه‌ی شما آماده است", en: "Your prescription is ready" },
+        body: {
+          fa: `نسخه‌ی ویزیت شما با ${doctorFa} در پرونده‌ی پزشکی شما ثبت شد.`,
+          en: `The prescription from your visit with ${doctorEn} is in your medical record.`,
+        },
+      }),
+    );
+  }
+  return emitted;
+}
+
+/**
  * Deliver the "next appointment" reminder exactly once per upcoming
  * appointment. Called when the patient opens the notifications feed or
  * connects to the SSE stream, so the reminder is demonstrably delivered

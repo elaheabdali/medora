@@ -43,6 +43,9 @@ export type BookingErrorCode =
   | "invalid_slot"
   | "invalid_visit_type"
   | "already_cancelled"
+  | "already_checked_in"
+  | "already_completed"
+  | "doctor_inactive"
   | "appointment_past";
 
 export class BookingError extends Error {
@@ -54,7 +57,12 @@ export class BookingError extends Error {
   }
 }
 
-export type AppointmentStatus = "booked" | "cancelled" | "completed";
+/**
+ * Lifecycle (Phase 5 adds check-in): booked → checked_in → completed,
+ * or booked → cancelled. A checked_in appointment still holds its slot
+ * and can no longer be cancelled or rescheduled by the patient.
+ */
+export type AppointmentStatus = "booked" | "checked_in" | "cancelled" | "completed";
 
 export interface Appointment {
   id: string;
@@ -88,11 +96,14 @@ export function isWorkingDay(doctor: Doctor, day: Date): boolean {
   return workingSlotsForDay(doctor, day).length > 0;
 }
 
-/** Keys ("dateKey|time") of booked appointments for a doctor. */
+/** Keys ("dateKey|time") of slot-holding appointments for a doctor. */
 export function takenSlotKeys(appointments: readonly Appointment[], doctorId: string): Set<string> {
   const keys = new Set<string>();
   for (const a of appointments) {
-    if (a.doctorId === doctorId && a.status === "booked") keys.add(`${a.dateKey}|${a.time}`);
+    // booked and checked_in both hold the slot; cancelled/completed do not.
+    if (a.doctorId === doctorId && (a.status === "booked" || a.status === "checked_in")) {
+      keys.add(`${a.dateKey}|${a.time}`);
+    }
   }
   return keys;
 }
@@ -225,6 +236,11 @@ export class AppointmentStore {
   private validateSlot(doctorId: string, dateKey: string, time: string, visitType: VisitType, now: Date): Doctor {
     const doctor = getDoctor(doctorId);
     if (!doctor) throw new BookingError("not_found", `Unknown doctor: ${doctorId}`);
+    if (doctor.active === false) {
+      // Phase 5: a deactivated doctor keeps existing appointments but
+      // takes no new ones (and disappears from discovery).
+      throw new BookingError("doctor_inactive", `Doctor ${doctor.id} is deactivated`);
+    }
     if (!doctor.visitTypes.includes(visitType)) {
       throw new BookingError("invalid_visit_type", `Doctor ${doctor.id} does not offer ${visitType} visits`);
     }
@@ -251,7 +267,7 @@ export class AppointmentStore {
         a.doctorId === doctorId &&
         a.dateKey === dateKey &&
         a.time === time &&
-        a.status === "booked",
+        (a.status === "booked" || a.status === "checked_in"),
     );
   }
 
@@ -288,8 +304,61 @@ export class AppointmentStore {
     if (appointment.status === "cancelled") {
       throw new BookingError("already_cancelled", `Appointment ${id} is already cancelled`);
     }
+    // Phase 5 lifecycle: once the patient has checked in at the clinic,
+    // the visit is underway — reception/doctor own it from here, and the
+    // patient can no longer cancel (or reschedule) it.
+    if (appointment.status === "checked_in") {
+      throw new BookingError("already_checked_in", `Appointment ${id} is already checked in`);
+    }
+    if (appointment.status === "completed") {
+      throw new BookingError("already_completed", `Appointment ${id} is already completed`);
+    }
     this.assertNotPast(appointment, now);
     appointment.status = "cancelled";
+    appointment.updatedAt = now.getTime();
+    return appointment;
+  }
+
+  /**
+   * Check a patient in at reception (Phase 5). Scope (the appointment
+   * belongs to the secretary's clinic) is the caller's responsibility —
+   * see lib/staff.ts; the store enforces only the lifecycle transition:
+   * booked → checked_in, exactly once.
+   */
+  checkIn(id: string, now: Date = new Date()): Appointment {
+    const appointment = this.getById(id);
+    if (!appointment) throw new BookingError("not_found", `Unknown appointment: ${id}`);
+    if (appointment.status === "checked_in") {
+      throw new BookingError("already_checked_in", `Appointment ${id} is already checked in`);
+    }
+    if (appointment.status === "cancelled") {
+      throw new BookingError("already_cancelled", `Appointment ${id} is cancelled`);
+    }
+    if (appointment.status === "completed") {
+      throw new BookingError("already_completed", `Appointment ${id} is already completed`);
+    }
+    appointment.status = "checked_in";
+    appointment.updatedAt = now.getTime();
+    return appointment;
+  }
+
+  /**
+   * Complete a visit (Phase 5): booked or checked_in → completed.
+   * Ownership (only the appointment's own doctor) is the caller's
+   * responsibility — see lib/staff.ts; the store enforces the lifecycle.
+   * Completing frees the slot (a completed visit no longer holds it),
+   * matching the Phase 3 taken-slot semantics.
+   */
+  complete(id: string, now: Date = new Date()): Appointment {
+    const appointment = this.getById(id);
+    if (!appointment) throw new BookingError("not_found", `Unknown appointment: ${id}`);
+    if (appointment.status === "cancelled") {
+      throw new BookingError("already_cancelled", `Appointment ${id} is cancelled`);
+    }
+    if (appointment.status === "completed") {
+      throw new BookingError("already_completed", `Appointment ${id} is already completed`);
+    }
+    appointment.status = "completed";
     appointment.updatedAt = now.getTime();
     return appointment;
   }
@@ -308,6 +377,12 @@ export class AppointmentStore {
     const appointment = this.owned(id, patientId);
     if (appointment.status === "cancelled") {
       throw new BookingError("already_cancelled", `Appointment ${id} is cancelled`);
+    }
+    if (appointment.status === "checked_in") {
+      throw new BookingError("already_checked_in", `Appointment ${id} is already checked in`);
+    }
+    if (appointment.status === "completed") {
+      throw new BookingError("already_completed", `Appointment ${id} is already completed`);
     }
     this.assertNotPast(appointment, now);
     if (appointment.dateKey === target.dateKey && appointment.time === target.time) {
@@ -355,6 +430,11 @@ export class AppointmentStore {
 /**
  * The process-wide store (in-memory; Prisma/Neon replaces it in Phase 8).
  * API routes and server components share this single instance, which is
- * what makes the check-and-set invariant meaningful at runtime.
+ * what makes the check-and-set invariant meaningful at runtime. It is
+ * pinned to `globalThis` because Next.js production builds can give
+ * RSC and route-handler layers separate module instances of the same
+ * file — the global pin guarantees one store per process (the same
+ * pattern Prisma uses for its client).
  */
-export const appointmentStore = new AppointmentStore();
+const storeGlobal = globalThis as unknown as { __medoraAppointments?: AppointmentStore };
+export const appointmentStore: AppointmentStore = (storeGlobal.__medoraAppointments ??= new AppointmentStore());

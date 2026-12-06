@@ -16,6 +16,8 @@ export interface Clinic {
   address: LocalizedText;
   phone: string;
   rating: number;
+  /** Insurance ids (from the INSURANCES list) this clinic accepts. */
+  insurances: string[];
 }
 
 export interface Specialty {
@@ -62,6 +64,12 @@ export interface Doctor {
   /** Optional photo URL; the UI falls back to an initials avatar. */
   photoUrl?: string;
   weeklySchedule: DaySchedule[];
+  /**
+   * Phase 5: a deactivated doctor disappears from public discovery and
+   * cannot be booked, while their existing appointments remain untouched.
+   * Absent means active (all Phase 1 seed doctors are active).
+   */
+  active?: boolean;
   /**
    * Legacy Phase 1 seed field (drove the pseudo-booked preview pattern).
    * Kept in the seed shape; Phase 3 availability comes from the real

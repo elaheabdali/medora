@@ -25,7 +25,7 @@ interface AppointmentView {
   date: string;
   time: string;
   visitType: "in-person" | "online";
-  status: "booked" | "cancelled";
+  status: "booked" | "checked_in" | "cancelled" | "completed";
   doctorName: { fa: string; en: string };
   specialty: { fa: string; en: string };
   clinicName: { fa: string; en: string };
@@ -50,6 +50,10 @@ const ERROR_KEYS = [
   "invalid_visit_type",
   "appointment_past",
   "already_cancelled",
+  "already_checked_in",
+  "already_completed",
+  "doctor_inactive",
+  "tenant_access_denied",
   "not_owner",
   "not_found",
   "unauthorized",
@@ -251,8 +255,16 @@ export function MyAppointments() {
                     </p>
                   </div>
                   <div className="flex flex-col items-end gap-1.5">
-                    <Badge tone={a.status === "booked" ? "primary" : "muted"}>
-                      {a.status === "booked" ? t("statusBooked") : t("statusCancelled")}
+                    <Badge
+                      tone={a.status === "checked_in" ? "accent" : a.status === "cancelled" ? "muted" : "primary"}
+                    >
+                      {a.status === "booked"
+                        ? t("statusBooked")
+                        : a.status === "checked_in"
+                          ? t("statusCheckedIn")
+                          : a.status === "completed"
+                            ? t("statusCompleted")
+                            : t("statusCancelled")}
                     </Badge>
                     <Badge tone={a.visitType === "online" ? "accent" : "muted"}>
                       {a.visitType === "online" ? <Video className="h-3 w-3" /> : <MapPin className="h-3 w-3" />}

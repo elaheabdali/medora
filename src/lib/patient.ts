@@ -275,7 +275,11 @@ export type NotificationType =
   | "appointment_booked"
   | "appointment_cancelled"
   | "appointment_rescheduled"
-  | "appointment_reminder";
+  | "appointment_reminder"
+  // Phase 5 producers: reception check-in and the doctor's visit wrap-up.
+  | "appointment_checked_in"
+  | "visit_completed"
+  | "prescription_ready";
 
 export interface PatientNotification {
   id: string;
@@ -369,8 +373,19 @@ export function formatSseEvent(payload: unknown): string {
   return `data: ${JSON.stringify(payload)}\n\n`;
 }
 
-/* Process-wide singletons (in-memory; Prisma/Neon replaces them in Phase 8). */
-export const profileStore = new PatientProfileStore();
-export const documentStore = new MedicalDocumentStore();
-export const recordStore = new RecordStore();
-export const notificationStore = new NotificationStore();
+/*
+ * Process-wide singletons (in-memory; Prisma/Neon replaces them in
+ * Phase 8), pinned to `globalThis` so the RSC and route-handler module
+ * layers of a Next.js production build share one instance per store
+ * per process (see the note in lib/seed.ts).
+ */
+const patientGlobal = globalThis as unknown as {
+  __medoraProfiles?: PatientProfileStore;
+  __medoraDocuments?: MedicalDocumentStore;
+  __medoraRecords?: RecordStore;
+  __medoraNotifications?: NotificationStore;
+};
+export const profileStore: PatientProfileStore = (patientGlobal.__medoraProfiles ??= new PatientProfileStore());
+export const documentStore: MedicalDocumentStore = (patientGlobal.__medoraDocuments ??= new MedicalDocumentStore());
+export const recordStore: RecordStore = (patientGlobal.__medoraRecords ??= new RecordStore());
+export const notificationStore: NotificationStore = (patientGlobal.__medoraNotifications ??= new NotificationStore());

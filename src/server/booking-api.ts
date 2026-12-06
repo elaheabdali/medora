@@ -12,6 +12,9 @@ import { getSession } from "./auth";
 const ERROR_STATUS: Record<BookingErrorCode, number> = {
   slot_taken: 409,
   already_cancelled: 409,
+  already_checked_in: 409,
+  already_completed: 409,
+  doctor_inactive: 409,
   in_the_past: 400,
   invalid_slot: 400,
   not_working_day: 400,
@@ -21,9 +24,28 @@ const ERROR_STATUS: Record<BookingErrorCode, number> = {
   not_owner: 403,
 };
 
+/**
+ * The BookingError code of an error, however it was thrown.
+ *
+ * `instanceof` alone is not enough: the appointment store is pinned to
+ * globalThis (see lib/booking.ts) and may have been created by another
+ * Next.js module layer whose BookingError class is a distinct copy —
+ * errors thrown by store methods then fail an instanceof check in this
+ * layer. Recognise the error structurally (name + known code) as well.
+ */
+export function bookingErrorCode(error: unknown): BookingErrorCode | undefined {
+  if (error instanceof BookingError) return error.code;
+  if (error instanceof Error && error.name === "BookingError") {
+    const code = (error as { code?: unknown }).code;
+    if (typeof code === "string" && code in ERROR_STATUS) return code as BookingErrorCode;
+  }
+  return undefined;
+}
+
 export function bookingErrorResponse(error: unknown): NextResponse | undefined {
-  if (error instanceof BookingError) {
-    return NextResponse.json({ error: error.code }, { status: ERROR_STATUS[error.code] });
+  const code = bookingErrorCode(error);
+  if (code) {
+    return NextResponse.json({ error: code }, { status: ERROR_STATUS[code] });
   }
   return undefined;
 }
