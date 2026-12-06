@@ -1,11 +1,15 @@
 import { HeartPulse } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { getTranslations } from "next-intl/server";
 import { Link } from "@/i18n/navigation";
+import { roleHome } from "@/i18n/routing";
+import { getSession } from "@/server/auth";
 import { LocaleSwitcher } from "./LocaleSwitcher";
+import { LogoutButton } from "./LogoutButton";
 import { ThemeToggle } from "./ThemeToggle";
 
-export function SiteHeader() {
-  const t = useTranslations("Common");
+export async function SiteHeader() {
+  const t = await getTranslations("Common");
+  const session = await getSession();
   return (
     <header className="sticky top-0 z-40 border-b border-border bg-background/85 backdrop-blur">
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4">
@@ -29,6 +33,24 @@ export function SiteHeader() {
         <div className="flex items-center gap-2">
           <ThemeToggle />
           <LocaleSwitcher />
+          {session ? (
+            <>
+              <Link
+                href={roleHome[session.role]}
+                className="rounded-xl bg-primary px-3.5 py-2 text-sm font-bold text-primary-foreground transition hover:opacity-90"
+              >
+                {t("panel")}
+              </Link>
+              <LogoutButton />
+            </>
+          ) : (
+            <Link
+              href="/login"
+              className="rounded-xl bg-primary px-3.5 py-2 text-sm font-bold text-primary-foreground transition hover:opacity-90"
+            >
+              {t("login")}
+            </Link>
+          )}
         </div>
       </div>
     </header>

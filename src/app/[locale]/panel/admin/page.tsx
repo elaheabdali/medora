@@ -1,0 +1,51 @@
+import { getTranslations, setRequestLocale } from "next-intl/server";
+import { PanelShell } from "@/components/PanelShell";
+import { Card } from "@/components/ui/Card";
+import { listClinics, listDoctors, tenantContextForUser } from "@/lib/tenant";
+import { findUserById } from "@/lib/users";
+import { requireRole } from "@/server/guard";
+
+export default async function AdminPanelPage({ params }: { params: Promise<{ locale: string }> }) {
+  const { locale } = await params;
+  setRequestLocale(locale);
+  const session = await requireRole(locale, "admin");
+  const user = findUserById(session.userId);
+  if (!user) return null;
+  const t = await getTranslations("Panel");
+  const loc = locale as "fa" | "en";
+
+  // Platform context: cross-tenant by design — the only role that can
+  // list every clinic. Counts are computed through the same scoped layer,
+  // narrowed per clinic.
+  const ctx = tenantContextForUser(user);
+  if (!ctx) return null;
+  const clinics = listClinics(ctx);
+
+  return (
+    <PanelShell user={user} locale={locale}>
+      <div className="space-y-6">
+        <Card className="p-6">
+          <h1 className="text-2xl font-black">{t("overview")}</h1>
+          <p className="mt-3 leading-7 text-muted">{t("adminNote")}</p>
+          <div className="mt-5 rounded-2xl bg-surface-muted p-4 text-center sm:max-w-xs">
+            <p className="text-2xl font-black text-primary">{clinics.length}</p>
+            <p className="mt-1 text-xs font-bold text-muted">{t("clinicsOnPlatform")}</p>
+          </div>
+        </Card>
+        <Card className="p-6">
+          <h2 className="text-base font-extrabold">{t("clinicsOnPlatform")}</h2>
+          <ul className="mt-3 divide-y divide-border text-sm">
+            {clinics.map((c) => (
+              <li key={c.id} className="flex items-center justify-between py-2.5">
+                <span className="font-semibold">{c.name[loc]}</span>
+                <span className="text-muted">
+                  {listDoctors(ctx, c.id).length} · {t("doctorsInClinic")}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      </div>
+    </PanelShell>
+  );
+}
