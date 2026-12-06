@@ -1,0 +1,143 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+  Medora design tokens.
+  Light = warm off-white (#FAF7F2) with deep teal #0F766E as primary and
+  amber #D97706 as accent — calm, medical, trustworthy.
+  Dark = deep teal-ink surfaces with the same brand hues lifted for contrast.
+  next-themes toggles the `.dark` class on <html>; components only use
+  semantic token names.
+*/
+:root {
+  --background: #faf7f2;
+  --surface: #ffffff;
+  --surface-muted: #f1ebe1;
+  --foreground: #17312d;
+  --muted: #5c726c;
+  --border: #ddd5c6;
+  --primary: #0f766e;
+  --primary-foreground: #ffffff;
+  --primary-muted: #e0f2ef;
+  --accent: #d97706;
+  --accent-foreground: #ffffff;
+  --accent-muted: #fdf0dc;
+  --ring: #0f766e;
+}
+
+.dark {
+  --background: #0b1715;
+  --surface: #122420;
+  --surface-muted: #1a332c;
+  --foreground: #e9f2ef;
+  --muted: #9db8b1;
+  --border: #24443b;
+  --primary: #2dd4bf;
+  --primary-foreground: #06231f;
+  --primary-muted: #134e45;
+  --accent: #f59e0b;
+  --accent-foreground: #231703;
+  --accent-muted: #3d2c07;
+  --ring: #2dd4bf;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-surface-muted: var(--surface-muted);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-border: var(--border);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary-muted: var(--primary-muted);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent-muted: var(--accent-muted);
+  --color-ring: var(--ring);
+  --font-sans: "Inter", "Vazirmatn", system-ui, sans-serif;
+}
+
+html[lang="fa"] body {
+  font-family: "Vazirmatn", "Inter", system-ui, sans-serif;
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+}
+
+/*
+  Interaction + motion system (defined once, shared by every component):
+  - motion tokens: --motion-fast 120ms (hover feedback), --motion-base
+    200ms (state changes), ease-out curve;
+  - every interactive element gets cursor: pointer (Tailwind v4 preflight
+    resets buttons to the default cursor);
+  - buttons press in (scale .98) while active; cards lift on hover;
+  - one focus-visible ring for keyboard users;
+  - the reduced-motion block below neutralizes all of it on request.
+*/
+:root {
+  --motion-fast: 120ms;
+  --motion-base: 200ms;
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@layer base {
+  button:not(:disabled),
+  a[href],
+  [role="button"],
+  select,
+  summary,
+  label[for],
+  input[type="checkbox"],
+  input[type="radio"] {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  [aria-disabled="true"] {
+    cursor: not-allowed;
+  }
+
+  button:not(:disabled) {
+    transition:
+      transform var(--motion-fast) var(--ease-out-soft),
+      background-color var(--motion-fast) var(--ease-out-soft),
+      opacity var(--motion-fast) var(--ease-out-soft);
+  }
+
+  button:not(:disabled):active {
+    transform: scale(0.98);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+}
+
+@utility card-lift {
+  transition:
+    transform var(--motion-base) var(--ease-out-soft),
+    box-shadow var(--motion-base) var(--ease-out-soft),
+    background-color var(--motion-base) var(--ease-out-soft);
+}
+
+.card-lift:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    0 12px 24px -12px rgb(15 118 110 / 0.28),
+    0 4px 8px -4px rgb(15 118 110 / 0.14);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

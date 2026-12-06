@@ -1,0 +1,151 @@
+import { describe, expect, it } from "vitest";
+import { filterDoctors, filtersToQuery, getAvailableSlots, getEarliestSlot, parseFilters, searchDoctors, sortDoctors } from "./doctors";
+import { DOCTORS } from "./seed";
+import { EMPTY_FILTERS, type DoctorFilters } from "./types";
+
+// Fixed "now": Saturday 2026-12-05 08:00 local — before any morning slot.
+const NOW = new Date(2026, 11, 5, 8, 0, 0);
+
+const withFilters = (partial: Partial<DoctorFilters>): DoctorFilters => ({ ...EMPTY_FILTERS, ...partial });
+
+describe("filterDoctors", () => {
+  it("returns every doctor with empty filters", () => {
+    expect(filterDoctors(DOCTORS, EMPTY_FILTERS)).toHaveLength(DOCTORS.length);
+  });
+
+  it("filters by specialty", () => {
+    const result = filterDoctors(DOCTORS, withFilters({ specialty: "cardiology" }));
+    expect(result.length).toBeGreaterThan(0);
+    expect(result.every((d) => d.specialtyId === "cardiology")).toBe(true);
+  });
+
+  it("filters by city", () => {
+    const result = filterDoctors(DOCTORS, withFilters({ city: "tehran" }));
+    expect(result.length).toBeGreaterThan(0);
+    expect(result.every((d) => d.cityId === "tehran")).toBe(true);
+  });
+
+  it("filters by insurance", () => {
+    const result = filterDoctors(DOCTORS, withFilters({ insurance: "tamin" }));
+    expect(result.length).toBeGreaterThan(0);
+    expect(result.every((d) => d.insurances.includes("tamin"))).toBe(true);
+  });
+
+  it("filters by visit type", () => {
+    const online = filterDoctors(DOCTORS, withFilters({ visitType: "online" }));
+    expect(online.length).toBeGreaterThan(0);
+    expect(online.every((d) => d.visitTypes.includes("online"))).toBe(true);
+    const inPerson = filterDoctors(DOCTORS, withFilters({ visitType: "in-person" }));
+    expect(inPerson.every((d) => d.visitTypes.includes("in-person"))).toBe(true);
+  });
+
+  it("searches by doctor name in both languages", () => {
+    expect(filterDoctors(DOCTORS, withFilters({ q: "Mohammadi" })).map((d) => d.id)).toContain("dr-sara-mohammadi");
+    expect(filterDoctors(DOCTORS, withFilters({ q: "محمدی" })).map((d) => d.id)).toContain("dr-sara-mohammadi");
+  });
+
+  it("searches by clinic name", () => {
+    const result = filterDoctors(DOCTORS, withFilters({ q: "Pars" }));
+    expect(result.length).toBeGreaterThan(0);
+    expect(result.every((d) => d.clinicId === "pars-clinic")).toBe(true);
+  });
+
+  it("combines filters (specialty + city + visit type)", () => {
+    const result = filterDoctors(
+      DOCTORS,
+      withFilters({ specialty: "pediatrics", city: "tehran", visitType: "online" }),
+    );
+    expect(result.map((d) => d.id)).toEqual(["dr-fatemeh-nouri"]);
+  });
+
+  it("returns an empty list when nothing matches", () => {
+    expect(filterDoctors(DOCTORS, withFilters({ q: "no-such-doctor-xyz" }))).toEqual([]);
+  });
+});
+
+describe("sortDoctors", () => {
+  it("sorts by rating descending", () => {
+    const ratings = sortDoctors(DOCTORS, "rating", NOW).map((d) => d.rating);
+    expect(ratings).toEqual([...ratings].sort((a, b) => b - a));
+  });
+
+  it("sorts by fee ascending and descending", () => {
+    const asc = sortDoctors(DOCTORS, "fee-asc", NOW).map((d) => d.feeToman);
+    expect(asc).toEqual([...asc].sort((a, b) => a - b));
+    const desc = sortDoctors(DOCTORS, "fee-desc", NOW).map((d) => d.feeToman);
+    expect(desc).toEqual([...desc].sort((a, b) => b - a));
+  });
+
+  it("sorts by earliest available slot", () => {
+    const sorted = sortDoctors(DOCTORS, "earliest", NOW);
+    const times = sorted.map((d) => getEarliestSlot(d, NOW)?.date.getTime() ?? Infinity);
+    expect(times).toEqual([...times].sort((a, b) => a - b));
+  });
+
+  it("does not mutate the input array", () => {
+    const input = [...DOCTORS];
+    sortDoctors(input, "fee-asc", NOW);
+    expect(input.map((d) => d.id)).toEqual(DOCTORS.map((d) => d.id));
+  });
+});
+
+describe("availability", () => {
+  it("finds an earliest slot in the future for every seeded doctor", () => {
+    for (const doctor of DOCTORS) {
+      const slot = getEarliestSlot(doctor, NOW);
+      expect(slot, doctor.id).not.toBeNull();
+      expect(slot!.date.getTime()).toBeGreaterThan(NOW.getTime());
+    }
+  });
+
+  it("never returns past times on the current day", () => {
+    const afternoon = new Date(2026, 11, 5, 15, 0, 0);
+    for (const doctor of DOCTORS) {
+      for (const slot of getAvailableSlots(doctor, afternoon)) {
+        expect(slot.date.getTime()).toBeGreaterThan(afternoon.getTime());
+      }
+    }
+  });
+
+  it("returns slots in chronological order", () => {
+    const slots = getAvailableSlots(DOCTORS[0], NOW);
+    const times = slots.map((s) => s.date.getTime());
+    expect(times).toEqual([...times].sort((a, b) => a - b));
+  });
+
+  it("is deterministic for the same doctor and now", () => {
+    const a = getAvailableSlots(DOCTORS[2], NOW).map((s) => `${s.date.toISOString()}|${s.time}`);
+    const b = getAvailableSlots(DOCTORS[2], NOW).map((s) => `${s.date.toISOString()}|${s.time}`);
+    expect(a).toEqual(b);
+  });
+});
+
+describe("URL filter parsing", () => {
+  it("parses a full query into filters", () => {
+    expect(
+      parseFilters({ q: "sara", specialty: "cardiology", city: "tehran", insurance: "tamin", visit: "online", sort: "rating" }),
+    ).toEqual({ q: "sara", specialty: "cardiology", city: "tehran", insurance: "tamin", visitType: "online", sort: "rating" });
+  });
+
+  it("falls back to defaults for invalid sort and visit values", () => {
+    const parsed = parseFilters({ sort: "bogus", visit: "bogus" });
+    expect(parsed.sort).toBe("earliest");
+    expect(parsed.visitType).toBe("all");
+  });
+
+  it("round-trips through filtersToQuery", () => {
+    const filters = withFilters({ specialty: "dermatology", visitType: "online", sort: "fee-asc" });
+    const query = filtersToQuery(filters);
+    expect(query).toContain("specialty=dermatology");
+    expect(query).toContain("visit=online");
+    expect(query).toContain("sort=fee-asc");
+    expect(filtersToQuery(EMPTY_FILTERS)).toBe("");
+  });
+});
+
+describe("searchDoctors", () => {
+  it("applies filters and sort together", () => {
+    const result = searchDoctors(withFilters({ specialty: "cardiology", sort: "fee-asc" }), NOW);
+    expect(result.map((d) => d.id)).toEqual(["dr-niloofar-rahimi", "dr-sara-mohammadi"]);
+  });
+});

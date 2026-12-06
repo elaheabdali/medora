@@ -1,0 +1,24 @@
+import type { InputHTMLAttributes, SelectHTMLAttributes } from "react";
+
+const fieldClasses =
+  "w-full rounded-xl border border-border bg-surface px-3.5 py-2.5 text-sm text-foreground placeholder:text-muted transition focus:border-primary focus:outline-none";
+
+export function Input({ className = "", ...props }: InputHTMLAttributes<HTMLInputElement>) {
+  return <input className={`${fieldClasses} ${className}`} {...props} />;
+}
+
+export function Select({ className = "", children, ...props }: SelectHTMLAttributes<HTMLSelectElement>) {
+  return (
+    <select className={`${fieldClasses} ${className}`} {...props}>
+      {children}
+    </select>
+  );
+}
+
+export function FieldLabel({ htmlFor, children }: { htmlFor: string; children: React.ReactNode }) {
+  return (
+    <label htmlFor={htmlFor} className="mb-1.5 block text-xs font-bold text-muted">
+      {children}
+    </label>
+  );
+}
