@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarCheck, CheckCircle2, ChevronLeft, ChevronRight, LogIn } from "lucide-react";
+import { CalendarCheck, CheckCircle2, ChevronLeft, ChevronRight, CreditCard, LogIn } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "@/i18n/navigation";
@@ -55,6 +55,11 @@ const ERROR_KEYS = [
   "already_cancelled",
   "not_owner",
   "not_found",
+  "already_paid",
+  "not_payable",
+  "merchant_not_configured",
+  "gateway_unreachable",
+  "gateway_request_failed",
   "unauthorized",
   "forbidden",
 ] as const;
@@ -73,6 +78,7 @@ export function BookingCalendar({
   visitTypes: VisitType[];
 }) {
   const t = useTranslations("Booking");
+  const tb = useTranslations("Billing");
   const locale = useLocale();
   const loc = locale as "fa" | "en";
   const isFa = loc === "fa";
@@ -94,6 +100,9 @@ export function BookingCalendar({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [me, setMe] = useState<{ role: string } | null | undefined>(undefined);
+  /** Phase 6: the appointment created by the last successful booking. */
+  const [createdId, setCreatedId] = useState<string | null>(null);
+  const [payBusy, setPayBusy] = useState(false);
   const [refreshTick, setRefreshTick] = useState(0);
   /** Slots this client has optimistically claimed (rolled back on error). */
   const [optimisticTaken, setOptimisticTaken] = useState<Set<string>>(new Set());
@@ -215,6 +224,8 @@ export function BookingCalendar({
         const data = (await res.json().catch(() => null)) as { error?: string } | null;
         throw new Error(data?.error ?? "generic");
       }
+      const data = (await res.json().catch(() => null)) as { appointment?: { id: string } } | null;
+      setCreatedId(data?.appointment?.id ?? null);
       setStep("done");
       setRefreshTick((n) => n + 1);
     } catch (err) {
@@ -229,6 +240,27 @@ export function BookingCalendar({
       setRefreshTick((n) => n + 1);
     } finally {
       setBusy(false);
+    }
+  }
+
+  /* Phase 6: pay the just-booked visit fee straight from the success
+     step — same initiation endpoint as My Appointments' Pay action. */
+  async function payNow() {
+    if (!createdId) return;
+    setPayBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/payments/appointments/${createdId}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ locale }),
+      });
+      const data = (await res.json().catch(() => null)) as { payUrl?: string; error?: string } | null;
+      if (!res.ok || !data?.payUrl) throw new Error(data?.error ?? "generic");
+      window.location.href = data.payUrl;
+    } catch (err) {
+      setError(errorMessage(err instanceof Error ? err.message : undefined));
+      setPayBusy(false);
     }
   }
 
@@ -254,7 +286,13 @@ export function BookingCalendar({
             {formatTime(selectedTime ?? "", loc)}
           </p>
           <div className="mt-4 flex flex-wrap gap-2">
-            <ButtonLink href="/panel/patient" size="sm">
+            {createdId && (
+              <Button size="sm" disabled={payBusy} onClick={() => void payNow()}>
+                <CreditCard className="h-4 w-4" />
+                {tb("payNow")} · {formatFee(feeToman, loc)}
+              </Button>
+            )}
+            <ButtonLink href="/panel/patient" size="sm" variant={createdId ? "outline" : undefined}>
               {t("viewMyAppointments")}
             </ButtonLink>
             <Button
@@ -263,11 +301,13 @@ export function BookingCalendar({
               onClick={() => {
                 setStep("pick");
                 setSelectedTime(null);
+                setCreatedId(null);
               }}
             >
               {t("back")}
             </Button>
           </div>
+          {error && step === "done" && <p className="mt-3 text-sm text-red-600 dark:text-red-400">{error}</p>}
         </div>
       ) : step === "confirm" ? (
         <div className="mt-5">

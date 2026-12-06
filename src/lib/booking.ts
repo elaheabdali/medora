@@ -64,6 +64,17 @@ export class BookingError extends Error {
  */
 export type AppointmentStatus = "booked" | "checked_in" | "cancelled" | "completed";
 
+/**
+ * Visit-fee payment state (Phase 6). Payment is a state ON the
+ * appointment, tracked separately from the visit lifecycle: booking
+ * holds the slot exactly as before (there is deliberately no
+ * slot-hold expiry), and the fee can be paid any time from My
+ * Appointments. Transitions are guarded in AppointmentStore:
+ * unpaid → pending → paid | failed (failed is payable again), and
+ * paid → refunded only via a patient cancellation.
+ */
+export type PaymentStatus = "unpaid" | "pending" | "paid" | "failed" | "refunded";
+
 export interface Appointment {
   id: string;
   patientId: string;
@@ -76,6 +87,13 @@ export interface Appointment {
   time: string;
   visitType: VisitType;
   status: AppointmentStatus;
+  /**
+   * The doctor's visit fee in integer Toman, snapshotted from the
+   * directory at booking time — a later fee edit never reprices an
+   * existing booking, and the payment callback verifies against this.
+   */
+  feeToman: number;
+  paymentStatus: PaymentStatus;
   createdAt: number;
   updatedAt: number;
 }
@@ -291,6 +309,8 @@ export class AppointmentStore {
       time: input.time,
       visitType: input.visitType,
       status: "booked",
+      feeToman: doctor.feeToman,
+      paymentStatus: "unpaid",
       createdAt: now.getTime(),
       updatedAt: now.getTime(),
     };
@@ -406,6 +426,52 @@ export class AppointmentStore {
     appointment.dateKey = target.dateKey;
     appointment.time = target.time;
     if (target.visitType) appointment.visitType = target.visitType;
+    appointment.updatedAt = now.getTime();
+    return appointment;
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Visit-fee payment transitions (Phase 6)                           */
+  /*                                                                   */
+  /* Guarded here, in the single write path, like every other state   */
+  /* change: each method applies only from its legal source states    */
+  /* and returns undefined when the transition does not apply, so a   */
+  /* replayed or out-of-order payment event can never move an         */
+  /* appointment backwards.                                           */
+  /* ---------------------------------------------------------------- */
+
+  private transitionPayment(id: string, from: PaymentStatus[], to: PaymentStatus, now: Date): Appointment | undefined {
+    const appointment = this.getById(id);
+    if (!appointment || !from.includes(appointment.paymentStatus)) return undefined;
+    appointment.paymentStatus = to;
+    appointment.updatedAt = now.getTime();
+    return appointment;
+  }
+
+  /** A gateway trip started: unpaid/failed → pending. */
+  markPaymentPending(id: string, now: Date = new Date()): Appointment | undefined {
+    return this.transitionPayment(id, ["unpaid", "failed"], "pending", now);
+  }
+
+  /** The gateway verified the money: → paid (from any pre-payment state). */
+  markPaid(id: string, now: Date = new Date()): Appointment | undefined {
+    return this.transitionPayment(id, ["unpaid", "pending", "failed"], "paid", now);
+  }
+
+  /** The gateway trip failed/was cancelled: pending → failed (payable again). */
+  markPaymentFailed(id: string, now: Date = new Date()): Appointment | undefined {
+    return this.transitionPayment(id, ["pending"], "failed", now);
+  }
+
+  /**
+   * Refund on cancellation: only a PAID appointment whose visit was
+   * cancelled can become refunded — the money state follows the
+   * lifecycle, never the other way round.
+   */
+  markRefunded(id: string, now: Date = new Date()): Appointment | undefined {
+    const appointment = this.getById(id);
+    if (!appointment || appointment.status !== "cancelled" || appointment.paymentStatus !== "paid") return undefined;
+    appointment.paymentStatus = "refunded";
     appointment.updatedAt = now.getTime();
     return appointment;
   }

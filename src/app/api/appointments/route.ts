@@ -24,6 +24,9 @@ function present(appointment: Appointment) {
     time: appointment.time,
     visitType: appointment.visitType,
     status: appointment.status,
+    // Phase 6: the snapshotted visit fee and its payment state.
+    feeToman: appointment.feeToman,
+    paymentStatus: appointment.paymentStatus,
     doctorName: doctor?.name ?? { fa: "", en: "" },
     specialty: doctor ? getSpecialty(doctor.specialtyId).name : { fa: "", en: "" },
     clinicName: clinic?.name ?? { fa: "", en: "" },

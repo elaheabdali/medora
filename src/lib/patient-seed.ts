@@ -84,6 +84,10 @@ function seedHistory(now: Date): Appointment[] {
       time: slot.time,
       visitType: item.visitType,
       status: "completed",
+      // Phase 6: these visits happened and were paid at the clinic —
+      // the fee snapshot and paid state keep the record consistent.
+      feeToman: doctor.feeToman,
+      paymentStatus: "paid",
       createdAt: now.getTime(),
       updatedAt: now.getTime(),
     };
@@ -269,6 +273,49 @@ export function notifyVisitCompleted(appointment: Appointment, withPrescription:
     );
   }
   return emitted;
+}
+
+/**
+ * Phase 6 producer: the visit-fee payment lifecycle. Called by the
+ * payment service after the gateway outcome has been committed —
+ * success and refund on their happy paths, failure when a gateway
+ * trip ends without money moving (the appointment stays payable).
+ */
+export function notifyPaymentEvent(
+  type: "payment_succeeded" | "payment_failed" | "payment_refunded",
+  appointment: Appointment,
+): PatientNotification {
+  const { doctorFa, doctorEn, when } = appointmentText(appointment);
+  const copy = {
+    payment_succeeded: {
+      title: { fa: "پرداخت انجام شد", en: "Payment succeeded" },
+      body: {
+        fa: `حق ویزیت نوبت شما با ${doctorFa} در ${when} به مبلغ ${appointment.feeToman} تومان پرداخت شد.`,
+        en: `The visit fee for your appointment with ${doctorEn} on ${when} was paid (${appointment.feeToman} Toman).`,
+      },
+    },
+    payment_failed: {
+      title: { fa: "پرداخت ناموفق بود", en: "Payment failed" },
+      body: {
+        fa: `پرداخت حق ویزیت نوبت شما با ${doctorFa} در ${when} کامل نشد؛ می‌توانید دوباره تلاش کنید.`,
+        en: `The visit-fee payment for your appointment with ${doctorEn} on ${when} did not complete; you can try again.`,
+      },
+    },
+    payment_refunded: {
+      title: { fa: "مبلغ ویزیت برگشت داده شد", en: "Visit fee refunded" },
+      body: {
+        fa: `با لغو نوبت، حق ویزیت ${appointment.feeToman} تومان به شما برگشت داده شد.`,
+        en: `Your visit fee of ${appointment.feeToman} Toman was refunded after the cancellation.`,
+      },
+    },
+  }[type];
+  return notificationStore.add({
+    patientId: appointment.patientId,
+    type,
+    appointmentId: appointment.id,
+    title: copy.title,
+    body: copy.body,
+  });
 }
 
 /**

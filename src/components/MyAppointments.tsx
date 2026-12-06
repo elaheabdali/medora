@@ -1,7 +1,8 @@
 "use client";
 
-import { CalendarX, CheckCircle2, MoveRight, Video, MapPin } from "lucide-react";
+import { CalendarX, CheckCircle2, CreditCard, MoveRight, Video, MapPin } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
+import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "@/i18n/navigation";
 import { dateKeyOf, formatDate, formatTime, formatWeekday, parseDateKey } from "@/lib/dates";
@@ -26,6 +27,8 @@ interface AppointmentView {
   time: string;
   visitType: "in-person" | "online";
   status: "booked" | "checked_in" | "cancelled" | "completed";
+  feeToman: number;
+  paymentStatus: "unpaid" | "pending" | "paid" | "failed" | "refunded";
   doctorName: { fa: string; en: string };
   specialty: { fa: string; en: string };
   clinicName: { fa: string; en: string };
@@ -56,19 +59,35 @@ const ERROR_KEYS = [
   "tenant_access_denied",
   "not_owner",
   "not_found",
+  "already_paid",
+  "not_payable",
+  "amount_mismatch",
+  "merchant_not_configured",
+  "gateway_unreachable",
+  "gateway_request_failed",
   "unauthorized",
   "forbidden",
 ] as const;
 
 export function MyAppointments() {
   const t = useTranslations("Booking");
+  const tb = useTranslations("Billing");
   const locale = useLocale();
   const loc = locale as "fa" | "en";
+  const searchParams = useSearchParams();
+  const paymentFlag = searchParams.get("payment");
 
   const [appointments, setAppointments] = useState<AppointmentView[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState(false);
+  const [payNotice, setPayNotice] = useState<"success" | "failed" | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+
+  /* Returning from the gateway: ?payment=success|failed (the callback
+     has already settled server-side; this only drives the banner). */
+  useEffect(() => {
+    if (paymentFlag === "success" || paymentFlag === "failed") setPayNotice(paymentFlag);
+  }, [paymentFlag]);
 
   // Reschedule picker state (one appointment at a time).
   const [reschedulingId, setReschedulingId] = useState<string | null>(null);
@@ -143,6 +162,29 @@ export function MyAppointments() {
       void load();
     } finally {
       setBusyId(null);
+    }
+  }
+
+  async function pay(a: AppointmentView) {
+    setError(null);
+    setNotice(false);
+    setPayNotice(null);
+    setBusyId(a.id);
+    try {
+      const res = await fetch(`/api/payments/appointments/${a.id}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ locale }),
+      });
+      const data = (await res.json().catch(() => null)) as { payUrl?: string; error?: string } | null;
+      if (!res.ok || !data?.payUrl) throw new Error(data?.error ?? "generic");
+      // Hand the browser to the gateway (the in-app mock page in demo
+      // mode); the callback settles and redirects back to this panel.
+      window.location.href = data.payUrl;
+    } catch (err) {
+      setError(errorMessage(err instanceof Error ? err.message : undefined));
+      setBusyId(null);
+      void load();
     }
   }
 
@@ -227,6 +269,15 @@ export function MyAppointments() {
           {t("success")}
         </p>
       )}
+      {payNotice === "success" && (
+        <p className="mt-3 flex items-center gap-2 rounded-xl bg-primary-muted px-3 py-2 text-sm font-bold text-primary">
+          <CheckCircle2 className="h-4 w-4" />
+          {tb("paymentSuccess")}
+        </p>
+      )}
+      {payNotice === "failed" && (
+        <p className="mt-3 text-sm text-red-600 dark:text-red-400">{tb("paymentFailed")}</p>
+      )}
       {error && <p className="mt-3 text-sm text-red-600 dark:text-red-400">{error}</p>}
       {appointments.length === 0 ? (
         <p className="mt-3 leading-7 text-muted">
@@ -241,6 +292,9 @@ export function MyAppointments() {
             const day = parseDateKey(a.date);
             const past = isPast(a);
             const actionable = a.status === "booked" && !past;
+            const payable =
+              (a.status === "booked" || a.status === "checked_in") &&
+              (a.paymentStatus === "unpaid" || a.paymentStatus === "failed");
             return (
               <li key={a.id} className="rounded-2xl border border-border bg-background p-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
@@ -270,19 +324,41 @@ export function MyAppointments() {
                       {a.visitType === "online" ? <Video className="h-3 w-3" /> : <MapPin className="h-3 w-3" />}
                       {t(a.visitType === "online" ? "online" : "inPerson")}
                     </Badge>
+                    <Badge
+                      tone={
+                        a.paymentStatus === "paid"
+                          ? "primary"
+                          : a.paymentStatus === "failed"
+                            ? "accent"
+                            : "muted"
+                      }
+                    >
+                      {tb(`payStatus.${a.paymentStatus}`)} ·{" "}
+                      {a.feeToman.toLocaleString(locale === "fa" ? "fa-IR" : "en-US")} {tb("toman")}
+                    </Badge>
                   </div>
                 </div>
 
-                {actionable && reschedulingId !== a.id && (
+                {reschedulingId !== a.id && (actionable || payable) && (
                   <div className="mt-3 flex flex-wrap gap-2">
-                    <Button size="sm" variant="outline" disabled={busyId === a.id} onClick={() => void cancel(a)}>
-                      <CalendarX className="h-4 w-4" />
-                      {t("cancel")}
-                    </Button>
-                    <Button size="sm" variant="outline" disabled={busyId === a.id} onClick={() => void openReschedule(a)}>
-                      <MoveRight className="h-4 w-4 rtl:rotate-180" />
-                      {t("reschedule")}
-                    </Button>
+                    {payable && (
+                      <Button size="sm" disabled={busyId === a.id} onClick={() => void pay(a)}>
+                        <CreditCard className="h-4 w-4" />
+                        {tb("payNow")}
+                      </Button>
+                    )}
+                    {actionable && (
+                      <>
+                        <Button size="sm" variant="outline" disabled={busyId === a.id} onClick={() => void cancel(a)}>
+                          <CalendarX className="h-4 w-4" />
+                          {t("cancel")}
+                        </Button>
+                        <Button size="sm" variant="outline" disabled={busyId === a.id} onClick={() => void openReschedule(a)}>
+                          <MoveRight className="h-4 w-4 rtl:rotate-180" />
+                          {t("reschedule")}
+                        </Button>
+                      </>
+                    )}
                   </div>
                 )}
 

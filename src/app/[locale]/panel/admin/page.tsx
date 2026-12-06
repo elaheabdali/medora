@@ -1,4 +1,5 @@
 import { getTranslations, setRequestLocale } from "next-intl/server";
+import { AdminBilling } from "@/components/AdminBilling";
 import { PanelShell } from "@/components/PanelShell";
 import { Card } from "@/components/ui/Card";
 import { listClinics, listDoctors, tenantContextForUser } from "@/lib/tenant";
@@ -45,6 +46,7 @@ export default async function AdminPanelPage({ params }: { params: Promise<{ loc
             ))}
           </ul>
         </Card>
+        <AdminBilling />
       </div>
     </PanelShell>
   );

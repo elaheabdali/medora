@@ -215,6 +215,93 @@ as the source of truth for discovery filters.
   structurally (name + code), not only by `instanceof`. Phase 8
   replaces all of this with the database.
 
+## Phase 6 — what is in this build
+
+- **Visit-fee payment** — every appointment carries the doctor's visit
+  fee (integer Toman, snapshotted from the directory at booking time)
+  and a payment state on the appointment itself —
+  `unpaid → pending → paid / failed`, plus `refunded`. Payment is a
+  separate tracked state, deliberately *not* coupled to the slot: the
+  appointment holds its slot exactly as in Phase 3 whether it is paid
+  or not, and there is no slot-hold expiry. The patient pays from
+  My Appointments (status chip + Pay action) or right after booking
+  from the calendar's success step; paying emits a
+  `payment_succeeded` / `payment_failed` notification (Phase 4 feed +
+  SSE). A failed or cancelled gateway trip leaves the appointment
+  `failed` and payable again with a fresh intent.
+- **Provider abstraction** — `PAYMENT_PROVIDER` selects the gateway:
+  `mock` (default) is an in-app hosted-style gateway page
+  (`/[locale]/pay/[authority]`) that can succeed or fail, so the demo
+  always works offline; `zarinpal` talks to the real Zarinpal sandbox
+  API (`ZARINPAL_MERCHANT_ID`). Without a merchant id the Zarinpal
+  path fails gracefully with `502 merchant_not_configured` — never a
+  crash, and the appointment is left untouched and unpaid.
+- **Idempotent callback, verified amount** — the gateway callback is
+  the single settlement entry point and is safe to replay: an
+  already-verified intent returns its stored outcome and settles
+  nothing twice, and every ledger write carries a deterministic
+  idempotency key (`visit-fee:<intentId>`, `refund:<appointmentId>`,
+  `sub-renew:<subId>:<periodEnd>`, …) that the append-only ledger
+  refuses to duplicate — either layer alone makes double-credit
+  impossible. The amount is verified twice: a callback `Amount` that
+  disagrees with the intent's server-derived amount is rejected
+  `409 amount_mismatch` and settles nothing (the intent stays open
+  for the genuine callback), and the provider verifies against the
+  amount it recorded at request time.
+- **Refund on cancellation** — when a patient cancels a **paid**
+  appointment under the existing Phase 3 rules, the payment becomes
+  `refunded`: the appointment's payment state flips and a refund
+  entry is recorded in the ledger (keyed by the appointment, so a
+  retried cancel can never refund twice), and the patient is
+  notified (`payment_refunded`). Checked-in appointments still cannot
+  be patient-cancelled (Phase 5 rule stands).
+- **Clinic subscriptions (the SaaS layer)** — three bilingual plans,
+  monthly, integer Toman: **Starter** 490,000 (up to 3 active
+  doctors), **Clinic** 1,490,000 (up to 10), **Hospital** 3,900,000
+  (unlimited). A subscription is a 30-day half-open period
+  `[periodStart, periodEnd)` with an auto-renew flag. Expiry is
+  **lazy** (Qestino pattern — nothing sweeps at midnight): status is
+  derived on every read; a due auto-renew subscription renews on
+  first touch, charged through the ledger with a period-keyed
+  idempotency key; a non-renewing one becomes `past_due` inside a
+  3-day grace window, then `expired`. Demo seed: Pars on Clinic
+  (mid-period, auto-renew on), Sina on Starter, Mehr on Clinic with
+  an already-ended period — its `expired` status is derived on first
+  read, exactly like a real lapsed subscription.
+- **Pro-rated plan changes** — changing plan mid-period is priced
+  with Qestino's formula, in integer Toman:
+  `unusedCredit = floor(lastPricePaid × remainingDays / totalDays)`,
+  `charge = max(0, newPrice − unusedCredit)`,
+  `excessCredit = max(0, unusedCredit − newPrice)`. The single
+  `floor()` on the credit is the one deterministic rounding step.
+  The clinic panel shows the quote (credit, days remaining, amount
+  due) *before* confirming; the quote is captured on the payment
+  intent and applied verbatim at callback time — never recomputed.
+  A zero-charge change (a downgrade whose credit covers the new
+  price) applies immediately with no gateway trip, and the excess is
+  recorded as a memo-marked `plan_change_credit` ledger entry that
+  never counts as collected money. The period itself does not move
+  on a plan change.
+- **Enforcement — real but non-destructive** — the plan's doctor cap
+  blocks *adding* a doctor beyond it (`409 plan_doctor_cap`);
+  existing doctors above a cap are grandfathered, never removed or
+  hidden. An expired/past-due subscription blocks doctor adds and
+  plan changes until renewed (`409 subscription_inactive`) — it
+  never hides clinic data and never blocks patient bookings.
+- **Platform admin billing (read-only)** — the admin panel lists
+  every clinic with plan, lazily-derived status, period end, doctor
+  count vs cap, and collected/refunded totals from the ledger, plus
+  the 50 most recent payments across tenants (visit fees,
+  subscription charges, refunds) with kind, amount, status and
+  gateway authority. The admin has no cross-tenant write path in
+  this phase.
+- **Payments ledger** — one append-only, in-memory ledger backs both
+  money flows and the admin view: entries are never edited or
+  deleted (a correction is a new entry — a refund), writes are
+  idempotency-keyed, and the stores follow the Phase 5 pattern
+  (single write path, pinned to `globalThis`). Phase 8 replaces them
+  with the database, like every other store.
+
 ## Stack
 
 Next.js · React · TypeScript (strict) · Tailwind CSS · next-intl ·
@@ -231,54 +318,57 @@ npm run build      # production build
 npm run start      # production server
 ```
 
-## Verification (Phase 5, measured)
+## Verification (Phase 6, measured)
 
-- Unit tests: **117 passed / 117** (Vitest) — the 98 Phase 1–4 tests
-  plus 19 Phase 5 tests: doctor queue/patient scoping, schedule edit →
-  slot-engine effect (new hours change generated slots, a dropped day
-  yields none), affected-bookings surfacing without deletion,
-  schedule-edit ownership, check-in lifecycle (patient cancel and
-  reschedule of a checked-in appointment are rejected
-  `already_checked_in`), cross-clinic check-in rejection with zero
-  effect, complete + prescription (patient reads it, another patient
-  cannot; wrong doctor `not_owner`, foreign-clinic doctor rejected at
-  the tenant boundary, cancelled appointment `already_cancelled`,
-  invalid prescription completes nothing), doctor add → discovery,
-  deactivation → discovery hides the doctor and booking is rejected
-  `doctor_inactive`, cross-clinic deactivation rejection, settings
-  scoping — and 4 cross-layer error-recognition tests (a domain error
-  thrown by a store in another module layer still maps to the right
-  HTTP status/code).
-- `npm run typecheck` — clean. `npm run lint` — 0 errors (1
-  pre-existing font warning from Phase 1).
-- Production build — passes; routes add the eight staff endpoints
-  (`/api/doctor/queue`, `/api/doctor/patients`, `/api/doctor/schedule`,
-  `/api/doctor/appointments/:id/complete`, `/api/clinic/queue`,
-  `/api/clinic/appointments/:id/check-in`, `/api/clinic/doctors`,
-  `/api/clinic/doctors/:id/activation`, `/api/clinic/settings`).
-- Production server smoke check (with `DEMO_OTP=true`, HTTP +
-  rendered-HTML structural checks — no live-browser visual check):
-  40/40 checks passed. The doctor signs in via demo OTP and sees their
-  own queue with zero other-doctor appointments; completing another
-  doctor's appointment is `403 not_owner`; a schedule edit surfaces
-  the affected booking and the public slots endpoint immediately
-  offers only the new hours (a forged `doctorId` in the request is
-  `403`); the secretary's queue is all own-clinic and the clinic panel
-  renders with zero foreign-clinic data; check-in flips the status,
-  a repeat is `409 already_checked_in`, and the patient's cancel of
-  the checked-in appointment is `409 already_checked_in`; the doctor
-  completes the visit with a prescription, and the patient sees that
-  prescription in their medical record plus the
-  `appointment_checked_in`, `visit_completed` and
-  `prescription_ready` notifications; a doctor added by the secretary
-  appears in public discovery, deactivation removes them (slots
-  endpoint `404`, booking rejected `409 doctor_inactive`); a clinic
-  phone edit is reflected on the doctor page and restored. Phase 1–4
-  spot checks pass (discovery 200, booking flow, patient panel,
-  notifications feed).
+- Unit tests: **145 passed / 145** (Vitest) — the 117 Phase 1–5 tests
+  plus 28 Phase 6 tests: pro-rating math (mid-period upgrade and
+  downgrade, period-end, deterministic floor rounding), subscription
+  lifecycle (lazy auto-renew charging exactly once on first touch,
+  non-renewing `past_due` → `expired`, cancelled never revived),
+  doctor-cap enforcement (at-cap `plan_doctor_cap`, expired
+  `subscription_inactive`), ledger idempotency (duplicate key writes
+  nothing; totals exclude plan-change credits), and end-to-end
+  service flows — book → pay → paid with exactly one ledger credit,
+  callback replay settling nothing twice and notifying nobody twice,
+  tampered callback amount rejected `amount_mismatch` with the
+  honest callback still settling afterwards, failed payment payable
+  again with a fresh intent, non-owner payment `not_owner`, paid
+  appointment `already_paid`, paid-cancel recording exactly one
+  refund, Zarinpal-without-merchant failing as
+  `merchant_not_configured` and touching nothing, pro-rated upgrade
+  charged at exactly the quote captured at initiation, zero-charge
+  downgrade applied immediately, Starter downgrade blocking doctor
+  adds while grandfathering the existing seven, and upgrading back
+  restoring headroom.
+- `npm run typecheck` — clean.
+- Production build — passes; routes add the mock gateway page
+  (`/[locale]/pay/[authority]`) and the billing endpoints
+  (`/api/payments/appointments/:id`, `/api/payments/callback`,
+  `/api/payments/mock-decision`, `/api/clinic/subscription`,
+  `/api/clinic/subscription/quote`, `/api/admin/billing`).
+- Production server smoke check (with `DEMO_OTP=true` and
+  `PAYMENT_PROVIDER=mock`, HTTP + rendered-HTML structural checks —
+  no live-browser visual check): 39/39 checks passed. The patient
+  books → pays via the mock gateway → the callback lands on the
+  panel with `payment=success` and the appointment shows `paid`;
+  replaying the same callback still leaves exactly one ledger
+  credit; a tampered-`Amount` callback is `409 amount_mismatch` and
+  settles nothing; cancelling the paid appointment records exactly
+  one refund; the secretary upgrades Pars to Hospital at the quoted
+  pro-rated charge, downgrades to Starter with the excess credited
+  (applied immediately, no gateway trip) and doctor adds are then
+  blocked `409 plan_doctor_cap` while the existing 7 doctors stay,
+  then upgrades back to Clinic through the gateway; a forged
+  `clinicId` in a subscription request is `403`, a patient cannot
+  read the clinic subscription and a secretary cannot read admin
+  billing; admin billing shows Mehr `expired`, Sina active on
+  Starter, and Pars totals matching the smoke's own payments and
+  refund. Phase 1–5 spot checks pass (landing/discovery/doctor page
+  200, patient record, doctor queue).
 
-Earlier phases were verified the same way at the time (Phase 4:
-98/98 tests and a 42/42 production smoke check, including live SSE
+Earlier phases were verified the same way at the time (Phase 5:
+117/117 tests and a 40/40 production smoke check; Phase 4: 98/98
+tests and a 42/42 production smoke check, including live SSE
 delivery of an `appointment_booked` event; Phase 3: 78/78 tests and
 the full book → duplicate `409` → cancel → rebook → reschedule smoke
 flow).
@@ -288,9 +378,8 @@ flow).
 Phase 1: scaffold + discovery ✓ · Phase 2: OTP auth + multi-tenancy +
 roles ✓ · Phase 3: Jalali booking engine ✓ · Phase 4: patient panel +
 medical record + live reminders ✓ · Phase 5: doctor/clinic panels ✓ ·
-Phase 6: payments + clinic
-subscriptions · Phase 7: telehealth visit room · Phase 8: hardening +
-launch.
+Phase 6: payments + clinic subscriptions ✓ · Phase 7: telehealth
+visit room · Phase 8: hardening + launch.
 
 ## License
 

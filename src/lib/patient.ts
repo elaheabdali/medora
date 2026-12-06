@@ -279,7 +279,11 @@ export type NotificationType =
   // Phase 5 producers: reception check-in and the doctor's visit wrap-up.
   | "appointment_checked_in"
   | "visit_completed"
-  | "prescription_ready";
+  | "prescription_ready"
+  // Phase 6 producers: the visit-fee payment lifecycle.
+  | "payment_succeeded"
+  | "payment_failed"
+  | "payment_refunded";
 
 export interface PatientNotification {
   id: string;

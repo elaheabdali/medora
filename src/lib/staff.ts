@@ -3,6 +3,7 @@ import { dateKeyOf, parseDateKey, slotDateTime } from "./dates";
 import { recordStore, type Prescription, type PrescriptionItem } from "./patient";
 import { notifyCheckIn, notifyVisitCompleted } from "./patient-seed";
 import { buildWeeklySchedule, defaultWeeklySchedule, validateWeeklySchedule, type DayScheduleInput } from "./schedule";
+import { paymentLedger } from "./payments";
 import {
   addDoctor,
   DOCTORS,
@@ -15,6 +16,7 @@ import {
   updateDoctorSchedule,
   type ClinicSettingsPatch,
 } from "./seed";
+import { assertCanAddDoctor, ensureSubscriptionSeed, subscriptionStore } from "./subscriptions";
 import { TenantAccessError } from "./tenant";
 import type { DaySchedule, Doctor, LocalizedText, VisitType } from "./types";
 import { findUserById, type User } from "./users";
@@ -360,6 +362,13 @@ export function addClinicDoctor(user: User, input: NewDoctorInput): Doctor {
   const clinicId = requireSecretaryClinicId(user);
   const error = validateNewDoctor(input);
   if (error) throw new StaffError(error);
+  // Phase 6 enforcement: a live subscription is required and the
+  // plan's ACTIVE-doctor cap blocks the add (BillingError:
+  // subscription_inactive / plan_doctor_cap). Existing doctors are
+  // grandfathered — the cap never removes anyone, it only gates adds.
+  ensureSubscriptionSeed();
+  const activeCount = DOCTORS.filter((d) => d.clinicId === clinicId && d.active !== false).length;
+  assertCanAddDoctor(subscriptionStore, paymentLedger, clinicId, activeCount);
   const clinic = getClinic(clinicId);
   newDoctorCounter += 1;
   const base = `dr-${slugify(input.name.en) || "doctor"}`;

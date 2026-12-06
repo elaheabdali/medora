@@ -8,6 +8,7 @@ import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { formatDate, formatTime, formatWeekday, parseDateKey } from "@/lib/dates";
 import { INSURANCES, SPECIALTIES } from "@/lib/seed";
+import { SubscriptionSection } from "./SubscriptionSection";
 import { Badge, Card } from "./ui/Card";
 import { Button } from "./ui/Button";
 import { FieldLabel, Input, Select } from "./ui/Field";
@@ -48,6 +49,8 @@ const ERROR_KEYS = [
   "already_cancelled",
   "already_checked_in",
   "already_completed",
+  "plan_doctor_cap",
+  "subscription_inactive",
   "unauthorized",
 ] as const;
 
@@ -463,6 +466,8 @@ export function ClinicPanel() {
           </div>
         </form>
       </Card>
+
+      <SubscriptionSection />
     </>
   );
 }

@@ -5,6 +5,7 @@ import { StaffError } from "@/lib/staff";
 import { TenantAccessError } from "@/lib/tenant";
 import { findUserById, type Role, type User } from "@/lib/users";
 import { getSession } from "./auth";
+import { billingErrorResponse } from "./billing-api";
 import { bookingErrorResponse } from "./booking-api";
 
 /** Appointment shape for staff panels: names resolved, ids kept. */
@@ -56,6 +57,10 @@ const STAFF_ERROR_STATUS: Record<string, number> = {
 export function staffErrorResponse(error: unknown): NextResponse | undefined {
   const booking = bookingErrorResponse(error);
   if (booking) return booking;
+  // Phase 6: the subscription layer's BillingError (plan_doctor_cap,
+  // subscription_inactive) is thrown from addClinicDoctor.
+  const billing = billingErrorResponse(error);
+  if (billing) return billing;
   if (error instanceof TenantAccessError || (error instanceof Error && error.name === "TenantAccessError")) {
     return NextResponse.json({ error: "tenant_access_denied" }, { status: 403 });
   }
