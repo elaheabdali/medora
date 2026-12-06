@@ -119,6 +119,44 @@ as the source of truth for discovery filters.
   appointments with optimistic cancel and reschedule (the booking
   surface; visit history and records arrive in Phase 4).
 
+## Phase 4 — what is in this build
+
+- **Patient dashboard** — the patient panel now opens with the next
+  upcoming appointment (highlighted, from the real booking store), the
+  upcoming list with cancel/reschedule (Phase 3), visit history,
+  medical record, live notifications and the profile form — all scoped
+  to the signed-in patient alone.
+- **Visit history + medical record** — past visits are real data: two
+  completed visits (different doctors, different clinics/tenants) are
+  seeded into the same AppointmentStore the booking engine uses, via
+  its seed-only insert (the engine itself rightly refuses to book the
+  past). Each visit can carry a structured prescription (drug, dosage,
+  bilingual instructions, doctor's notes) and attached documents,
+  served owner-only by `GET /api/patient/record`.
+- **Documents** — patients upload lab results / imaging / other files,
+  optionally linked to one of their own visits. Validation mirrors
+  Qestino's uploader: JPG/PNG/WebP/PDF, ≤ 2 MB, declared size
+  cross-checked against the payload; files are stored as data URLs in
+  memory (demo storage — production object storage arrives in
+  Phase 8). List responses carry metadata only, never the payload.
+  Delete is owner-only (`403 not_owner` otherwise).
+- **Profile** — view/edit with React Hook Form + Zod on the client and
+  the same rules re-checked on the server, including the real Iranian
+  national-code checksum, birth-date sanity, gender and blood-type
+  enums. Edits persist in the in-memory user store for the session.
+- **Live reminders via SSE** — `GET /api/patient/notifications/stream`
+  is a Server-Sent Events endpoint (one-way server → client, so SSE
+  over WebSocket: plain HTTP, native EventSource reconnect, mirrors
+  Qestino's choice). Booking lifecycle actions (booked / cancelled /
+  rescheduled) persist a notification and push it live to the open
+  panel; connecting also delivers a deduplicated reminder for the next
+  upcoming appointment. The persisted feed
+  (`GET|POST /api/patient/notifications`, mark one/all read) is the
+  source of truth — the stream is a live hint, so a reconnect never
+  loses an unread item. **Limitation:** the pub/sub is in-process
+  memory, so events only reach subscribers on the same instance;
+  Phase 8 replaces the store with the database.
+
 ## Stack
 
 Next.js · React · TypeScript (strict) · Tailwind CSS · next-intl ·
@@ -135,34 +173,47 @@ npm run build      # production build
 npm run start      # production server
 ```
 
-## Verification (Phase 3, measured)
+## Verification (Phase 4, measured)
 
-- Unit tests: **78 passed / 78** (Vitest) — the 55 Phase 1–2 tests
-  (discovery, Jalali dates, tenant isolation, OTP/session, role guards)
-  plus 23 booking-engine tests: working-hours derivation, slot
-  generation (working/non-working days, past and booked exclusion,
-  per-day counts), validation codes, overlap prevention including the
-  8-way concurrency test, cancel/reschedule lifecycle, ownership and
-  tenant scoping of appointments.
-- `npm run typecheck` — clean. `npm run lint` — 0 errors.
-- Production build — passes; routes add the five booking endpoints
-  (`/api/appointments*`, `/api/doctors/[id]/slots`,
-  `/api/doctors/[id]/availability`).
-- Production server smoke check (with `DEMO_OTP=true`): the patient
-  signs in via the demo OTP flow, reads a doctor's slots, books one
-  (201), a second booking of the same slot is rejected with
-  `slot_taken` (409), the appointment appears in *My appointments*,
-  cancelling frees the slot (it is bookable again), and rescheduling
-  moves an appointment to a new slot while freeing the old one.
-  Phase 1–2 behaviour is re-checked on the same server: discovery
-  returns 200, panels are per-role, and the secretary's clinic panel
-  still contains no other clinic's data.
+- Unit tests: **98 passed / 98** (Vitest) — the 78 Phase 1–3 tests
+  plus 20 Phase 4 tests: national-code checksum, profile validation
+  and persistence, document validation (mime/size/emptiness, data-URL
+  and size cross-checks), owner-only document delete, owner-only
+  prescription access, per-patient notification isolation, mark-read,
+  subscribe/push delivery, SSE frame format, and the
+  booking → notification + deduplicated reminder producers.
+- `npm run typecheck` — clean. `npm run lint` — 0 errors (1
+  pre-existing font warning from Phase 1).
+- Production build — passes; routes add the six patient endpoints
+  (`/api/patient/profile`, `/api/patient/record`,
+  `/api/patient/documents[/:id]`, `/api/patient/notifications`,
+  `/api/patient/notifications/stream`).
+- Production server smoke check (with `DEMO_OTP=true`, HTTP +
+  rendered-HTML structural checks — no live-browser visual check):
+  42/42 checks passed. The patient signs in via demo OTP; the panel
+  renders the dashboard, notifications, history and profile sections;
+  the record returns the 2 seeded completed visits across 2 clinics
+  with prescriptions and the seeded document; a profile edit persists
+  and an invalid national code is rejected
+  (`400 invalid_national_code`); a valid document upload is accepted
+  and listed (metadata only), an invalid mime is rejected
+  (`422 unsupported_type`), an oversize file is rejected
+  (`422 file_too_large`), and delete removes it (`404` on repeat);
+  the SSE stream delivers the `init` event and then the live
+  `appointment_booked` event for a booking made while connected, the
+  feed contains the deduplicated `appointment_reminder`, and
+  mark-read drives the unread count to 0; a doctor session gets
+  `403` on the record/documents APIs and an anonymous request `401`.
+  Phase 1–3 behaviour is re-checked on the same server: discovery
+  returns 200, the booking flow is intact, and the secretary's clinic
+  panel still contains no other clinic's data.
 
 ## Roadmap
 
 Phase 1: scaffold + discovery ✓ · Phase 2: OTP auth + multi-tenancy +
-roles ✓ · Phase 3: Jalali booking engine ✓ · Phase 4: patient panel ·
-Phase 5: doctor/clinic panels · Phase 6: payments + clinic
+roles ✓ · Phase 3: Jalali booking engine ✓ · Phase 4: patient panel +
+medical record + live reminders ✓ · Phase 5: doctor/clinic panels ·
+Phase 6: payments + clinic
 subscriptions · Phase 7: telehealth visit room · Phase 8: hardening +
 launch.
 

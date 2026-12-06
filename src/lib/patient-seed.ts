@@ -1,0 +1,249 @@
+import { appointmentStore, type Appointment } from "./booking";
+import { addDays, dateKeyOf, parseDateKey, slotDateTime } from "./dates";
+import {
+  documentStore,
+  notificationStore,
+  profileStore,
+  recordStore,
+  type PatientNotification,
+} from "./patient";
+import { getDoctor } from "./seed";
+import { findUserById } from "./users";
+
+/**
+ * Phase 4 demo seeding + notification producers.
+ *
+ * The demo patient's history is REAL data in the real stores — two past
+ * appointments inserted into the same AppointmentStore the booking
+ * engine uses (via its seed-only insert, because `book()` rightly
+ * refuses the past), with prescriptions and one document attached.
+ * Everything here is idempotent: routes and pages may call
+ * ensurePatientSeed() on every request; each record is created once.
+ *
+ * Dates are derived from "now" (the most recent working day for each
+ * doctor inside the last month), so the history is always in the past
+ * and always on a day/slot the doctor genuinely works — the same
+ * derivation rules as live booking.
+ */
+
+export const DEMO_PATIENT_ID = "u_patient";
+export const HISTORY_APPOINTMENT_IDS = ["appt-seed-history-1", "appt-seed-history-2"] as const;
+
+/** Most recent past working slot for a doctor within `withinDays`. */
+function recentPastSlot(doctorId: string, withinDays: number, now: Date): { dateKey: string; time: string } | undefined {
+  const doctor = getDoctor(doctorId);
+  if (!doctor) return undefined;
+  for (let back = 1; back <= withinDays; back++) {
+    const day = addDays(now, -back);
+    const schedule = doctor.weeklySchedule.find((s) => s.weekday === day.getDay());
+    if (!schedule || schedule.slots.length === 0) continue;
+    const time = schedule.slots[0];
+    if (slotDateTime(day, time) < now) return { dateKey: dateKeyOf(day), time };
+  }
+  return undefined;
+}
+
+function seedProfile(): void {
+  const user = findUserById(DEMO_PATIENT_ID);
+  if (!user) return;
+  profileStore.seed({
+    patientId: DEMO_PATIENT_ID,
+    fullName: user.name,
+    // Checksum-valid demo national code (validated by the same
+    // algorithm the profile API enforces).
+    nationalCode: "0012345679",
+    birthDate: "1994-05-17",
+    gender: "female",
+    bloodType: "O+",
+    allergies: "Penicillin",
+    medicalNotes: "",
+  });
+}
+
+function seedHistory(now: Date): Appointment[] {
+  const created: Appointment[] = [];
+  const plan: { id: string; doctorId: string; withinDays: number; visitType: Appointment["visitType"] }[] = [
+    { id: HISTORY_APPOINTMENT_IDS[0], doctorId: "dr-sara-mohammadi", withinDays: 30, visitType: "in-person" },
+    { id: HISTORY_APPOINTMENT_IDS[1], doctorId: "dr-niloofar-rahimi", withinDays: 14, visitType: "online" },
+  ];
+  for (const item of plan) {
+    const existing = appointmentStore.getById(item.id);
+    if (existing) {
+      created.push(existing);
+      continue;
+    }
+    const doctor = getDoctor(item.doctorId);
+    const slot = recentPastSlot(item.doctorId, item.withinDays, now);
+    if (!doctor || !slot) continue;
+    const appointment: Appointment = {
+      id: item.id,
+      patientId: DEMO_PATIENT_ID,
+      doctorId: item.doctorId,
+      clinicId: doctor.clinicId,
+      dateKey: slot.dateKey,
+      time: slot.time,
+      visitType: item.visitType,
+      status: "completed",
+      createdAt: now.getTime(),
+      updatedAt: now.getTime(),
+    };
+    appointmentStore.insertSeeded(appointment);
+    created.push(appointment);
+  }
+  return created;
+}
+
+function seedRecords(history: Appointment[], now: Date): void {
+  const [first, second] = history;
+  if (first) {
+    recordStore.seed({
+      id: "rx-seed-1",
+      appointmentId: first.id,
+      patientId: DEMO_PATIENT_ID,
+      doctorId: first.doctorId,
+      clinicId: first.clinicId,
+      items: [
+        {
+          name: { fa: "آتورواستاتین", en: "Atorvastatin" },
+          dosage: "20 mg",
+          instructions: { fa: "شبی یک قرص، بعد از شام", en: "One tablet nightly, after dinner" },
+        },
+        {
+          name: { fa: "متوپرولول", en: "Metoprolol" },
+          dosage: "50 mg",
+          instructions: { fa: "صبح و شب، هر بار نصف قرص", en: "Half a tablet, morning and night" },
+        },
+      ],
+      notes: {
+        fa: "فشار خون در ویزیت کنترل شد؛ آزمایش چربی خون سه ماه دیگر تکرار شود.",
+        en: "Blood pressure was controlled at this visit; repeat the lipid panel in three months.",
+      },
+      issuedAt: now.getTime(),
+    });
+  }
+  if (second) {
+    recordStore.seed({
+      id: "rx-seed-2",
+      appointmentId: second.id,
+      patientId: DEMO_PATIENT_ID,
+      doctorId: second.doctorId,
+      clinicId: second.clinicId,
+      items: [
+        {
+          name: { fa: "ویتامین D3", en: "Vitamin D3" },
+          dosage: "50000 IU",
+          instructions: { fa: "هفته‌ای یک کپسول، همراه غذا", en: "One capsule weekly, with food" },
+        },
+      ],
+      notes: {
+        fa: "کمبود ویتامین D خفیف است؛ بعد از هشت هفته سطح آن دوباره بررسی شود.",
+        en: "Mild vitamin D deficiency; recheck the level after eight weeks.",
+      },
+      issuedAt: now.getTime(),
+    });
+    // One seeded document attached to this visit (a small lab-result PDF
+    // fixture, stored as a data URL like uploads are in this phase).
+    const pdfText = "%PDF-1.4\n% Medora seeded lab result fixture\n";
+    const dataUrl = `data:application/pdf;base64,${Buffer.from(pdfText).toString("base64")}`;
+    documentStore.seed({
+      id: "doc-seed-1",
+      patientId: DEMO_PATIENT_ID,
+      appointmentId: second.id,
+      kind: "lab",
+      name: "lab-result-vitamin-d.pdf",
+      mime: "application/pdf",
+      size: Buffer.byteLength(pdfText),
+      dataUrl,
+      uploadedAt: now.getTime(),
+    });
+  }
+}
+
+let seeded = false;
+
+/** Idempotently seed the demo patient's profile, history and records. */
+export function ensurePatientSeed(now: Date = new Date()): void {
+  if (seeded) return;
+  seeded = true;
+  seedProfile();
+  const history = seedHistory(now);
+  seedRecords(history, now);
+}
+
+/* ------------------------------------------------------------------ */
+/* Notification producers                                              */
+/* ------------------------------------------------------------------ */
+
+function appointmentText(appointment: Appointment): { doctorFa: string; doctorEn: string; when: string } {
+  const doctor = getDoctor(appointment.doctorId);
+  return {
+    doctorFa: doctor?.name.fa ?? "",
+    doctorEn: doctor?.name.en ?? "",
+    when: `${appointment.dateKey} ${appointment.time}`,
+  };
+}
+
+/**
+ * Emit the feed notification for a booking-lifecycle action. Called by
+ * the appointment API routes after the engine has committed the change;
+ * the notification is persisted first, then pushed to SSE subscribers.
+ */
+export function notifyAppointmentEvent(
+  type: "appointment_booked" | "appointment_cancelled" | "appointment_rescheduled",
+  appointment: Appointment,
+): PatientNotification {
+  const { doctorFa, doctorEn, when } = appointmentText(appointment);
+  const copy = {
+    appointment_booked: {
+      title: { fa: "نوبت شما ثبت شد", en: "Appointment booked" },
+      body: { fa: `نوبت شما با ${doctorFa} برای ${when} ثبت شد.`, en: `Your appointment with ${doctorEn} on ${when} is booked.` },
+    },
+    appointment_cancelled: {
+      title: { fa: "نوبت لغو شد", en: "Appointment cancelled" },
+      body: { fa: `نوبت شما با ${doctorFa} در ${when} لغو شد.`, en: `Your appointment with ${doctorEn} on ${when} was cancelled.` },
+    },
+    appointment_rescheduled: {
+      title: { fa: "نوبت جابه‌جا شد", en: "Appointment rescheduled" },
+      body: { fa: `نوبت شما با ${doctorFa} به ${when} منتقل شد.`, en: `Your appointment with ${doctorEn} moved to ${when}.` },
+    },
+  }[type];
+  return notificationStore.add({
+    patientId: appointment.patientId,
+    type,
+    appointmentId: appointment.id,
+    title: copy.title,
+    body: copy.body,
+  });
+}
+
+/**
+ * Deliver the "next appointment" reminder exactly once per upcoming
+ * appointment. Called when the patient opens the notifications feed or
+ * connects to the SSE stream, so the reminder is demonstrably delivered
+ * on connect without a background scheduler (single-instance demo).
+ */
+export function ensureUpcomingReminder(patientId: string, now: Date = new Date()): PatientNotification | undefined {
+  ensurePatientSeed(now);
+  const upcoming = appointmentStore
+    .listForPatient(patientId)
+    .filter((a) => {
+      if (a.status !== "booked") return false;
+      const day = parseDateKey(a.dateKey);
+      return day ? slotDateTime(day, a.time) > now : false;
+    })
+    .sort((a, b) => a.dateKey.localeCompare(b.dateKey) || a.time.localeCompare(b.time));
+  const next = upcoming[0];
+  if (!next) return undefined;
+  if (notificationStore.hasReminderFor(patientId, next.id)) return undefined;
+  const { doctorFa, doctorEn, when } = appointmentText(next);
+  return notificationStore.add({
+    patientId,
+    type: "appointment_reminder",
+    appointmentId: next.id,
+    title: { fa: "یادآور نوبت", en: "Appointment reminder" },
+    body: {
+      fa: `نوبت بعدی شما با ${doctorFa} در ${when} است.`,
+      en: `Your next appointment with ${doctorEn} is on ${when}.`,
+    },
+  });
+}

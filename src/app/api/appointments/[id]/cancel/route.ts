@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { appointmentStore } from "@/lib/booking";
+import { notifyAppointmentEvent } from "@/lib/patient-seed";
 import { bookingErrorResponse, requirePatient } from "@/server/booking-api";
 
 /**
@@ -14,6 +15,7 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
   const { id } = await params;
   try {
     const appointment = appointmentStore.cancel(id, auth.user.id);
+    notifyAppointmentEvent("appointment_cancelled", appointment);
     return NextResponse.json({ ok: true, id: appointment.id, status: appointment.status });
   } catch (error) {
     const response = bookingErrorResponse(error);

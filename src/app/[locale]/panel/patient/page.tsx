@@ -1,9 +1,14 @@
 import { getTranslations, setRequestLocale } from "next-intl/server";
+import { MedicalRecord } from "@/components/MedicalRecord";
 import { MyAppointments } from "@/components/MyAppointments";
+import { NotificationsFeed } from "@/components/NotificationsFeed";
 import { PanelShell } from "@/components/PanelShell";
+import { PatientDashboard } from "@/components/PatientDashboard";
+import { ProfileForm } from "@/components/ProfileForm";
 import { Card } from "@/components/ui/Card";
 import { ButtonLink } from "@/components/ui/Button";
 import { findUserById } from "@/lib/users";
+import { ensurePatientSeed } from "@/lib/patient-seed";
 import { requireRole } from "@/server/guard";
 
 export default async function PatientPanelPage({ params }: { params: Promise<{ locale: string }> }) {
@@ -12,6 +17,9 @@ export default async function PatientPanelPage({ params }: { params: Promise<{ l
   const session = await requireRole(locale, "patient");
   const user = findUserById(session.userId);
   if (!user) return null;
+  // Phase 4: the demo patient's history/records are seeded into the real
+  // stores before anything renders, so the panel below shows real data.
+  ensurePatientSeed();
   const t = await getTranslations("Panel");
   const loc = locale as "fa" | "en";
 
@@ -28,7 +36,11 @@ export default async function PatientPanelPage({ params }: { params: Promise<{ l
           <span dir="ltr">{user.phone}</span>
         </p>
       </Card>
+      <PatientDashboard />
+      <NotificationsFeed />
       <MyAppointments />
+      <MedicalRecord />
+      <ProfileForm />
     </PanelShell>
   );
 }

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { appointmentStore, type Appointment } from "@/lib/booking";
+import { notifyAppointmentEvent } from "@/lib/patient-seed";
 import { getClinic, getDoctor, getSpecialty } from "@/lib/seed";
 import { bookingErrorResponse, requirePatient } from "@/server/booking-api";
 
@@ -58,6 +59,9 @@ export async function POST(req: Request) {
       time: parsed.data.time,
       visitType: parsed.data.visitType,
     });
+    // Phase 4: the patient's live feed learns about the booking (persisted
+    // notification + SSE push) only after the engine has committed it.
+    notifyAppointmentEvent("appointment_booked", appointment);
     return NextResponse.json({ appointment: present(appointment) }, { status: 201 });
   } catch (error) {
     const response = bookingErrorResponse(error);

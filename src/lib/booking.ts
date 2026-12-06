@@ -54,7 +54,7 @@ export class BookingError extends Error {
   }
 }
 
-export type AppointmentStatus = "booked" | "cancelled";
+export type AppointmentStatus = "booked" | "cancelled" | "completed";
 
 export interface Appointment {
   id: string;
@@ -186,6 +186,16 @@ export class AppointmentStore {
   /** All appointments (insertion order). Returns the live records — treat as read-only outside tests. */
   all(): Appointment[] {
     return [...this.appointments];
+  }
+
+  /**
+   * Seed-only insert for historical visits (Phase 4): past appointments
+   * can never be created through `book()` (it rejects the past by
+   * design), so the demo history is inserted here, verbatim, exactly
+   * once per id. Not reachable from any API route.
+   */
+  insertSeeded(appointment: Appointment): void {
+    if (!this.appointments.some((a) => a.id === appointment.id)) this.appointments.push(appointment);
   }
 
   getById(id: string): Appointment | undefined {

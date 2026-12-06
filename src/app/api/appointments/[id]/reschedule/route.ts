@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { appointmentStore } from "@/lib/booking";
+import { notifyAppointmentEvent } from "@/lib/patient-seed";
 import { getClinic, getDoctor, getSpecialty } from "@/lib/seed";
 import { bookingErrorResponse, requirePatient } from "@/server/booking-api";
 
@@ -31,6 +32,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       time: parsed.data.time,
       visitType: parsed.data.visitType,
     });
+    notifyAppointmentEvent("appointment_rescheduled", appointment);
     const doctor = getDoctor(appointment.doctorId);
     return NextResponse.json({
       appointment: {
