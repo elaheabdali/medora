@@ -1,0 +1,341 @@
+"use client";
+
+import { CalendarX, CheckCircle2, MoveRight, Video, MapPin } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
+import { useCallback, useEffect, useState } from "react";
+import { Link } from "@/i18n/navigation";
+import { dateKeyOf, formatDate, formatTime, formatWeekday, parseDateKey } from "@/lib/dates";
+import { Badge, Card } from "./ui/Card";
+import { Button } from "./ui/Button";
+
+/**
+ * My appointments (Phase 3 booking surface inside the patient panel).
+ *
+ * Lists the signed-in patient's appointments from /api/appointments and
+ * supports cancel + reschedule. Both actions are optimistic: the list
+ * updates immediately, and an API error rolls the change back, shows the
+ * localised reason and refetches the server truth. The reschedule picker
+ * reuses the same availability/slots endpoints as the booking calendar.
+ */
+
+interface AppointmentView {
+  id: string;
+  doctorId: string;
+  clinicId: string;
+  date: string;
+  time: string;
+  visitType: "in-person" | "online";
+  status: "booked" | "cancelled";
+  doctorName: { fa: string; en: string };
+  specialty: { fa: string; en: string };
+  clinicName: { fa: string; en: string };
+}
+
+interface DayAvailability {
+  dateKey: string;
+  total: number;
+  free: number;
+}
+
+interface DaySlot {
+  time: string;
+  available: boolean;
+}
+
+const ERROR_KEYS = [
+  "slot_taken",
+  "in_the_past",
+  "not_working_day",
+  "invalid_slot",
+  "invalid_visit_type",
+  "appointment_past",
+  "already_cancelled",
+  "not_owner",
+  "not_found",
+  "unauthorized",
+  "forbidden",
+] as const;
+
+export function MyAppointments() {
+  const t = useTranslations("Booking");
+  const locale = useLocale();
+  const loc = locale as "fa" | "en";
+
+  const [appointments, setAppointments] = useState<AppointmentView[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  // Reschedule picker state (one appointment at a time).
+  const [reschedulingId, setReschedulingId] = useState<string | null>(null);
+  const [days, setDays] = useState<DayAvailability[]>([]);
+  const [newDate, setNewDate] = useState<string | null>(null);
+  const [newSlots, setNewSlots] = useState<DaySlot[]>([]);
+  const [newTime, setNewTime] = useState<string | null>(null);
+
+  const errorMessage = useCallback(
+    (code: string | undefined) => {
+      const key = (ERROR_KEYS as readonly string[]).includes(code ?? "") ? (code as string) : "generic";
+      return t(`errors.${key}`);
+    },
+    [t],
+  );
+
+  const load = useCallback(async () => {
+    try {
+      const res = await fetch("/api/appointments");
+      if (!res.ok) throw new Error("generic");
+      const data = (await res.json()) as { appointments: AppointmentView[] };
+      setAppointments(data.appointments);
+    } catch {
+      setAppointments([]);
+      setError(t("errors.generic"));
+    }
+  }, [t]);
+
+  /* Initial load: fetch inside the effect, set state only in callbacks. */
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/appointments")
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error("generic"))))
+      .then((data: { appointments: AppointmentView[] }) => {
+        if (!cancelled) setAppointments(data.appointments);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setAppointments([]);
+          setError(t("errors.generic"));
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [t]);
+
+  const isPast = (a: AppointmentView) => {
+    const day = parseDateKey(a.date);
+    if (!day) return true;
+    const [h, m] = a.time.split(":").map(Number);
+    day.setHours(h, m, 0, 0);
+    return day <= new Date();
+  };
+
+  async function cancel(a: AppointmentView) {
+    setError(null);
+    setNotice(false);
+    setBusyId(a.id);
+    // Optimistic: mark cancelled now; roll back on error.
+    setAppointments((prev) => prev?.map((x) => (x.id === a.id ? { ...x, status: "cancelled" as const } : x)) ?? prev);
+    try {
+      const res = await fetch(`/api/appointments/${a.id}/cancel`, { method: "POST" });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => null)) as { error?: string } | null;
+        throw new Error(data?.error ?? "generic");
+      }
+      setNotice(true);
+    } catch (err) {
+      setAppointments((prev) => prev?.map((x) => (x.id === a.id ? { ...x, status: "booked" as const } : x)) ?? prev);
+      setError(errorMessage(err instanceof Error ? err.message : undefined));
+      void load();
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function openReschedule(a: AppointmentView) {
+    setError(null);
+    setNotice(false);
+    setReschedulingId(a.id);
+    setNewDate(null);
+    setNewTime(null);
+    setNewSlots([]);
+    const today = new Date();
+    const res = await fetch(`/api/doctors/${a.doctorId}/availability?from=${dateKeyOf(today)}&days=14`);
+    const data = res.ok ? ((await res.json()) as { days: DayAvailability[] }) : { days: [] };
+    setDays(data.days.filter((d) => d.free > 0));
+  }
+
+  useEffect(() => {
+    if (!reschedulingId || !newDate) return;
+    const appointment = appointments?.find((x) => x.id === reschedulingId);
+    if (!appointment) return;
+    let cancelled = false;
+    fetch(`/api/doctors/${appointment.doctorId}/slots?date=${newDate}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled) setNewSlots(data ? (data.slots as DaySlot[]) : []);
+      })
+      .catch(() => {
+        if (!cancelled) setNewSlots([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [reschedulingId, newDate, appointments]);
+
+  async function saveReschedule(a: AppointmentView) {
+    if (!newDate || !newTime) return;
+    setError(null);
+    setBusyId(a.id);
+    const before = { date: a.date, time: a.time };
+    // Optimistic move; rolled back if the engine rejects the claim.
+    setAppointments(
+      (prev) => prev?.map((x) => (x.id === a.id ? { ...x, date: newDate, time: newTime } : x)) ?? prev,
+    );
+    try {
+      const res = await fetch(`/api/appointments/${a.id}/reschedule`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ date: newDate, time: newTime }),
+      });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => null)) as { error?: string } | null;
+        throw new Error(data?.error ?? "generic");
+      }
+      setReschedulingId(null);
+      setNotice(true);
+    } catch (err) {
+      setAppointments(
+        (prev) => prev?.map((x) => (x.id === a.id ? { ...x, date: before.date, time: before.time } : x)) ?? prev,
+      );
+      setError(errorMessage(err instanceof Error ? err.message : undefined));
+      void load();
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  if (appointments === null) {
+    return (
+      <Card className="mt-5 p-6">
+        <h2 className="text-lg font-black">{t("myTitle")}</h2>
+        <p className="mt-2 text-sm text-muted">{t("loading")}</p>
+      </Card>
+    );
+  }
+
+  return (
+    <Card className="mt-5 p-6">
+      <h2 className="text-lg font-black">{t("myTitle")}</h2>
+      {notice && (
+        <p className="mt-3 flex items-center gap-2 rounded-xl bg-primary-muted px-3 py-2 text-sm font-bold text-primary">
+          <CheckCircle2 className="h-4 w-4" />
+          {t("success")}
+        </p>
+      )}
+      {error && <p className="mt-3 text-sm text-red-600 dark:text-red-400">{error}</p>}
+      {appointments.length === 0 ? (
+        <p className="mt-3 leading-7 text-muted">
+          {t("myEmpty")}{" "}
+          <Link href="/doctors" className="font-bold text-primary">
+            {t("doctor")}…
+          </Link>
+        </p>
+      ) : (
+        <ul className="mt-4 space-y-3">
+          {appointments.map((a) => {
+            const day = parseDateKey(a.date);
+            const past = isPast(a);
+            const actionable = a.status === "booked" && !past;
+            return (
+              <li key={a.id} className="rounded-2xl border border-border bg-background p-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <p className="font-extrabold">{a.doctorName[loc]}</p>
+                    <p className="mt-0.5 text-sm text-muted">
+                      {a.specialty[loc]} · {a.clinicName[loc]}
+                    </p>
+                    <p className="mt-1.5 text-sm font-semibold">
+                      {day ? `${formatWeekday(day, loc)} — ${formatDate(day, loc)}` : a.date} ·{" "}
+                      {formatTime(a.time, loc)}
+                    </p>
+                  </div>
+                  <div className="flex flex-col items-end gap-1.5">
+                    <Badge tone={a.status === "booked" ? "primary" : "muted"}>
+                      {a.status === "booked" ? t("statusBooked") : t("statusCancelled")}
+                    </Badge>
+                    <Badge tone={a.visitType === "online" ? "accent" : "muted"}>
+                      {a.visitType === "online" ? <Video className="h-3 w-3" /> : <MapPin className="h-3 w-3" />}
+                      {t(a.visitType === "online" ? "online" : "inPerson")}
+                    </Badge>
+                  </div>
+                </div>
+
+                {actionable && reschedulingId !== a.id && (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <Button size="sm" variant="outline" disabled={busyId === a.id} onClick={() => void cancel(a)}>
+                      <CalendarX className="h-4 w-4" />
+                      {t("cancel")}
+                    </Button>
+                    <Button size="sm" variant="outline" disabled={busyId === a.id} onClick={() => void openReschedule(a)}>
+                      <MoveRight className="h-4 w-4 rtl:rotate-180" />
+                      {t("reschedule")}
+                    </Button>
+                  </div>
+                )}
+
+                {reschedulingId === a.id && (
+                  <div className="mt-4 rounded-2xl bg-surface-muted p-3.5">
+                    <p className="text-sm font-bold">{t("rescheduleTitle")}</p>
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {days.map((d) => {
+                        const date = parseDateKey(d.dateKey);
+                        if (!date) return null;
+                        return (
+                          <button
+                            key={d.dateKey}
+                            type="button"
+                            onClick={() => {
+                              setNewDate(d.dateKey);
+                              setNewTime(null);
+                              setNewSlots([]);
+                            }}
+                            className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
+                              newDate === d.dateKey
+                                ? "border-primary bg-primary text-primary-foreground"
+                                : "border-border bg-surface hover:border-primary"
+                            }`}
+                          >
+                            {formatWeekday(date, loc)} {formatDate(date, loc)}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {newDate && (
+                      <div className="mt-3 flex flex-wrap gap-1.5">
+                        {newSlots
+                          .filter((s) => s.available)
+                          .map((s) => (
+                            <button
+                              key={s.time}
+                              type="button"
+                              onClick={() => setNewTime(s.time)}
+                              className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
+                                newTime === s.time
+                                  ? "border-primary bg-primary text-primary-foreground"
+                                  : "border-border bg-surface hover:border-primary"
+                              }`}
+                            >
+                              {formatTime(s.time, loc)}
+                            </button>
+                          ))}
+                      </div>
+                    )}
+                    <div className="mt-3 flex gap-2">
+                      <Button size="sm" disabled={!newDate || !newTime || busyId === a.id} onClick={() => void saveReschedule(a)}>
+                        {t("saveReschedule")}
+                      </Button>
+                      <Button size="sm" variant="ghost" onClick={() => setReschedulingId(null)}>
+                        {t("back")}
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </Card>
+  );
+}

@@ -1,4 +1,5 @@
 import { getTranslations, setRequestLocale } from "next-intl/server";
+import { MyAppointments } from "@/components/MyAppointments";
 import { PanelShell } from "@/components/PanelShell";
 import { Card } from "@/components/ui/Card";
 import { ButtonLink } from "@/components/ui/Button";
@@ -27,6 +28,7 @@ export default async function PatientPanelPage({ params }: { params: Promise<{ l
           <span dir="ltr">{user.phone}</span>
         </p>
       </Card>
+      <MyAppointments />
     </PanelShell>
   );
 }

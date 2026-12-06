@@ -63,17 +63,43 @@ export const CLINICS: Clinic[] = [
   },
 ];
 
-const MORNING = ["09:00", "09:30", "10:00", "10:30", "11:00"];
-const EVENING = ["16:00", "16:30", "17:00", "17:30", "18:00", "18:30"];
+/**
+ * Working-hours blocks (Phase 3 model): a block is a start/end pair plus a
+ * slot length; the day's slot start times are derived from it, never
+ * hand-listed, so the booking engine and the UI can never disagree.
+ */
+const SLOT_MINUTES = 30;
+const MORNING = { start: "09:00", end: "11:30" };
+const EVENING = { start: "16:00", end: "19:00" };
 /** Weekday numbers: 0 Sun, 1 Mon, 2 Tue, 3 Wed, 4 Thu, 5 Fri, 6 Sat. */
 const SAT_TO_WED = [6, 0, 1, 2, 3];
 const SAT_TO_THU = [6, 0, 1, 2, 3, 4];
 
-function schedule(days: number[], slots: string[]) {
-  return [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({
-    weekday,
-    slots: days.includes(weekday) ? slots : [],
-  }));
+function deriveSlots(start: string, end: string, slotMinutes: number): string[] {
+  const toMinutes = (hhmm: string) => {
+    const [h, m] = hhmm.split(":").map(Number);
+    return h * 60 + m;
+  };
+  const slots: string[] = [];
+  for (let t = toMinutes(start); t + slotMinutes <= toMinutes(end); t += slotMinutes) {
+    const h = String(Math.floor(t / 60)).padStart(2, "0");
+    const m = String(t % 60).padStart(2, "0");
+    slots.push(`${h}:${m}`);
+  }
+  return slots;
+}
+
+function schedule(days: number[], block: { start: string; end: string }) {
+  return [0, 1, 2, 3, 4, 5, 6].map((weekday) => {
+    const works = days.includes(weekday);
+    return {
+      weekday,
+      start: works ? block.start : null,
+      end: works ? block.end : null,
+      slotMinutes: SLOT_MINUTES,
+      slots: works ? deriveSlots(block.start, block.end, SLOT_MINUTES) : [],
+    };
+  });
 }
 
 export const DOCTORS: Doctor[] = [

@@ -71,6 +71,54 @@ State management is split by layer: Zustand for ephemeral client UI
 (favourite doctors), TanStack Query wired for server state, and the URL
 as the source of truth for discovery filters.
 
+## Phase 3 — what is in this build
+
+- **Working-hours model** — each doctor's week is start/end hours plus a
+  slot length (30 min); the day's slot start times are *derived* from
+  the working hours, never hand-listed, so the engine and the UI can
+  never disagree about what a slot is.
+- **Slot generation (pure, shared)** — `src/lib/booking.ts` generates a
+  day's slots from working hours and excludes non-working days, past
+  slots and slots already taken by a `booked` appointment. Discovery
+  (Phase 1) now reads availability from this same generation against
+  the real store — one source of truth for "free".
+- **Booking engine invariants** — enforced in exactly one place, the
+  `AppointmentStore`, whose mutations are synchronous check-and-set
+  (conflict check and insert in the same tick, no `await` between):
+  1. **No overlap** — at most one `booked` appointment per
+     doctor+date+time; a concurrent loser gets `slot_taken`.
+  2. **No past bookings** — slots at or before now are rejected
+     (`in_the_past`); past appointments cannot be cancelled or
+     rescheduled (`appointment_past`).
+  3. **Ownership** — patients only ever touch their own appointments
+     (`not_owner`).
+  4. **Tenancy** — every appointment is stamped with its doctor's
+     `clinicId` by the engine (never from client input), so
+     tenant-scoped listing stays exact.
+  5. **Lifecycle** — cancel frees the slot immediately; reschedule
+     claims the new slot under the full rule set *before* freeing the
+     old one, so a failed move keeps the original booking.
+  A dedicated concurrency test fires 8 parallel booking attempts at one
+  slot and asserts exactly one winner, seven `slot_taken` rejections
+  and exactly one stored appointment. (In the Phase 8 database these
+  invariants map to a unique constraint plus the same single write
+  path.)
+- **Booking API** — Zod-validated routes with session auth and
+  patient-role checks: `GET /api/doctors/:id/slots`,
+  `GET /api/doctors/:id/availability`, `GET|POST /api/appointments`,
+  `POST /api/appointments/:id/cancel`,
+  `POST /api/appointments/:id/reschedule`. Errors are stable
+  machine-readable codes (`slot_taken`, `in_the_past`, `not_owner`, …)
+  that the client localises.
+- **Jalali booking calendar** — one underlying Gregorian date model,
+  two calendar faces: FA renders a Jalali month grid (Saturday-first,
+  Persian digits, green dot = free slots, red dot = fully booked), EN
+  renders the Gregorian month. Booking is optimistic — the slot is
+  claimed in local state instantly and rolled back with a localised
+  message if the API rejects it. The patient panel lists the patient's
+  appointments with optimistic cancel and reschedule (the booking
+  surface; visit history and records arrive in Phase 4).
+
 ## Stack
 
 Next.js · React · TypeScript (strict) · Tailwind CSS · next-intl ·
@@ -87,28 +135,33 @@ npm run build      # production build
 npm run start      # production server
 ```
 
-## Verification (Phase 2, measured)
+## Verification (Phase 3, measured)
 
-- Unit tests: **55 passed / 55** (Vitest) — the 25 Phase 1 tests
-  (filter, search, sort, earliest-slot/availability, Jalali dates)
-  plus 30 new ones: 17 tenant-isolation/scoping tests, 9 OTP/session
-  tests (unknown user, code consumption, rate limiting, tampered and
-  expired sessions) and 4 role-guard decision tests.
+- Unit tests: **78 passed / 78** (Vitest) — the 55 Phase 1–2 tests
+  (discovery, Jalali dates, tenant isolation, OTP/session, role guards)
+  plus 23 booking-engine tests: working-hours derivation, slot
+  generation (working/non-working days, past and booked exclusion,
+  per-day counts), validation codes, overlap prevention including the
+  8-way concurrency test, cancel/reschedule lifecycle, ownership and
+  tenant scoping of appointments.
 - `npm run typecheck` — clean. `npm run lint` — 0 errors.
-- Production build — passes; routes include `/[locale]/login`, the
-  four `/[locale]/panel/*` shells and the `/api/auth/*` endpoints.
-- Production server smoke check (with `DEMO_OTP=true`): Phase 1 routes
-  still return 200; the demo OTP flow signs in the patient and the
-  secretary end to end (session cookie set, correct panel shell per
-  role), a wrong-role panel visit redirects to the user's own panel,
-  anonymous panel visits redirect to login, an unregistered phone is
-  rejected with `unknown_user`, and tenant scoping is exercised live
-  (the secretary's clinic panel lists only her own clinic's doctors).
+- Production build — passes; routes add the five booking endpoints
+  (`/api/appointments*`, `/api/doctors/[id]/slots`,
+  `/api/doctors/[id]/availability`).
+- Production server smoke check (with `DEMO_OTP=true`): the patient
+  signs in via the demo OTP flow, reads a doctor's slots, books one
+  (201), a second booking of the same slot is rejected with
+  `slot_taken` (409), the appointment appears in *My appointments*,
+  cancelling frees the slot (it is bookable again), and rescheduling
+  moves an appointment to a new slot while freeing the old one.
+  Phase 1–2 behaviour is re-checked on the same server: discovery
+  returns 200, panels are per-role, and the secretary's clinic panel
+  still contains no other clinic's data.
 
 ## Roadmap
 
 Phase 1: scaffold + discovery ✓ · Phase 2: OTP auth + multi-tenancy +
-roles ✓ · Phase 3: Jalali booking engine · Phase 4: patient panel ·
+roles ✓ · Phase 3: Jalali booking engine ✓ · Phase 4: patient panel ·
 Phase 5: doctor/clinic panels · Phase 6: payments + clinic
 subscriptions · Phase 7: telehealth visit room · Phase 8: hardening +
 launch.

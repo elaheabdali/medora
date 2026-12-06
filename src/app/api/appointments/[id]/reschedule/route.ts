@@ -1,0 +1,54 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { appointmentStore } from "@/lib/booking";
+import { getClinic, getDoctor, getSpecialty } from "@/lib/seed";
+import { bookingErrorResponse, requirePatient } from "@/server/booking-api";
+
+/**
+ * POST /api/appointments/:id/reschedule  { date, time, visitType? }
+ * Moves the signed-in patient's own appointment. The engine claims the
+ * new slot under the full overlap rules before freeing the old one, so a
+ * rejected move (e.g. slot_taken) leaves the original booking intact.
+ */
+
+const bodySchema = z.object({
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  time: z.string().regex(/^\d{2}:\d{2}$/),
+  visitType: z.enum(["in-person", "online"]).optional(),
+});
+
+export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const auth = await requirePatient();
+  if ("response" in auth) return auth.response;
+  const { id } = await params;
+  const parsed = bodySchema.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) {
+    return NextResponse.json({ error: "invalid_input" }, { status: 400 });
+  }
+  try {
+    const appointment = appointmentStore.reschedule(id, auth.user.id, {
+      dateKey: parsed.data.date,
+      time: parsed.data.time,
+      visitType: parsed.data.visitType,
+    });
+    const doctor = getDoctor(appointment.doctorId);
+    return NextResponse.json({
+      appointment: {
+        id: appointment.id,
+        doctorId: appointment.doctorId,
+        clinicId: appointment.clinicId,
+        date: appointment.dateKey,
+        time: appointment.time,
+        visitType: appointment.visitType,
+        status: appointment.status,
+        doctorName: doctor?.name ?? { fa: "", en: "" },
+        specialty: doctor ? getSpecialty(doctor.specialtyId).name : { fa: "", en: "" },
+        clinicName: doctor ? getClinic(doctor.clinicId).name : { fa: "", en: "" },
+      },
+    });
+  } catch (error) {
+    const response = bookingErrorResponse(error);
+    if (response) return response;
+    throw error;
+  }
+}

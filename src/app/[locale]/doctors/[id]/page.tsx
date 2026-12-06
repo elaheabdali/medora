@@ -1,11 +1,11 @@
-import { ArrowLeft, Building2, CalendarClock, Clock, MapPin, Phone, ShieldCheck, Star, Video, Wallet } from "lucide-react";
+import { ArrowLeft, Building2, Clock, MapPin, Phone, ShieldCheck, Star, Video, Wallet } from "lucide-react";
 import { notFound } from "next/navigation";
 import { getTranslations, setRequestLocale } from "next-intl/server";
+import { BookingCalendar } from "@/components/BookingCalendar";
 import { SiteFooter } from "@/components/SiteFooter";
 import { SiteHeader } from "@/components/SiteHeader";
 import { Badge, Card } from "@/components/ui/Card";
-import { formatDate, formatFee, formatTime, formatWeekday } from "@/lib/dates";
-import { getSlotsByDay } from "@/lib/doctors";
+import { formatFee } from "@/lib/dates";
 import { getClinic, getDoctor, getSpecialty, insuranceName } from "@/lib/seed";
 import { Link } from "@/i18n/navigation";
 
@@ -24,8 +24,6 @@ export default async function DoctorDetailPage({
   const td = await getTranslations("Doctors");
   const specialty = getSpecialty(doctor.specialtyId);
   const clinic = getClinic(doctor.clinicId);
-  const now = new Date();
-  const days = getSlotsByDay(doctor, now, 7);
   const initials = doctor.name.en.replace("Dr. ", "").split(" ").map((p) => p[0]).slice(0, 2).join("");
 
   return (
@@ -120,33 +118,13 @@ export default async function DoctorDetailPage({
           </div>
 
           <Card className="h-fit p-6">
-            <h2 className="flex items-center gap-2 font-bold">
-              <CalendarClock className="h-5 w-5 text-primary" />
-              {t("availability")}
-            </h2>
-            {days.length === 0 ? (
-              <p className="mt-3 text-sm text-muted">{t("noSlots")}</p>
-            ) : (
-              <ul className="mt-4 space-y-4">
-                {days.map(({ date, times }) => (
-                  <li key={date.toISOString()}>
-                    <p className="text-sm font-bold">
-                      {formatWeekday(date, loc)} — {formatDate(date, loc)}
-                    </p>
-                    <div className="mt-2 flex flex-wrap gap-1.5">
-                      {times.map((time) => (
-                        <span
-                          key={time}
-                          className="rounded-lg border border-border bg-surface-muted px-2.5 py-1 text-xs font-semibold"
-                        >
-                          {formatTime(time, loc)}
-                        </span>
-                      ))}
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
+            <BookingCalendar
+              doctorId={doctor.id}
+              doctorName={doctor.name[loc]}
+              clinicName={clinic.name[loc]}
+              feeToman={doctor.feeToman}
+              visitTypes={doctor.visitTypes}
+            />
             <p className="mt-5 rounded-xl bg-accent-muted p-3 text-xs leading-5 text-accent">{t("availabilityNote")}</p>
           </Card>
         </div>

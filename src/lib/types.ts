@@ -28,7 +28,19 @@ export interface Specialty {
 export interface DaySchedule {
   /** JavaScript weekday: 0 = Sunday … 6 = Saturday. */
   weekday: number;
-  /** Local "HH:MM" start times offered that day. Empty = day off. */
+  /**
+   * Working hours for the day (Phase 3 working-hours model): the clinic is
+   * open from `start` to `end` local time and sees one patient every
+   * `slotMinutes`. Both are null on a day off.
+   */
+  start: string | null;
+  end: string | null;
+  slotMinutes: number;
+  /**
+   * Local "HH:MM" slot start times derived from the working hours above
+   * (start, start+slotMinutes, … < end). Empty = day off. Kept on the
+   * record so display code and the booking engine share one derivation.
+   */
   slots: string[];
 }
 
@@ -50,7 +62,11 @@ export interface Doctor {
   /** Optional photo URL; the UI falls back to an initials avatar. */
   photoUrl?: string;
   weeklySchedule: DaySchedule[];
-  /** Some slots are pre-booked; deterministic per doctor+date+time. */
+  /**
+   * Legacy Phase 1 seed field (drove the pseudo-booked preview pattern).
+   * Kept in the seed shape; Phase 3 availability comes from the real
+   * appointment store instead (see lib/booking.ts).
+   */
   bookedSeed: number;
 }
 

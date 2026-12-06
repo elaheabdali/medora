@@ -1,0 +1,67 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { appointmentStore, type Appointment } from "@/lib/booking";
+import { getClinic, getDoctor, getSpecialty } from "@/lib/seed";
+import { bookingErrorResponse, requirePatient } from "@/server/booking-api";
+
+/**
+ * Patient appointments API.
+ * GET  — list the signed-in patient's own appointments (tenant data of
+ *        other patients is never reachable: the list is filtered by the
+ *        session's user id, not by any client-supplied id).
+ * POST — book a slot through the booking engine (single write path).
+ */
+
+function present(appointment: Appointment) {
+  const doctor = getDoctor(appointment.doctorId);
+  const clinic = doctor ? getClinic(doctor.clinicId) : undefined;
+  return {
+    id: appointment.id,
+    doctorId: appointment.doctorId,
+    clinicId: appointment.clinicId,
+    date: appointment.dateKey,
+    time: appointment.time,
+    visitType: appointment.visitType,
+    status: appointment.status,
+    doctorName: doctor?.name ?? { fa: "", en: "" },
+    specialty: doctor ? getSpecialty(doctor.specialtyId).name : { fa: "", en: "" },
+    clinicName: clinic?.name ?? { fa: "", en: "" },
+  };
+}
+
+export async function GET() {
+  const auth = await requirePatient();
+  if ("response" in auth) return auth.response;
+  const mine = appointmentStore.listForPatient(auth.user.id);
+  return NextResponse.json({ appointments: mine.map(present) });
+}
+
+const createSchema = z.object({
+  doctorId: z.string().min(1),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  time: z.string().regex(/^\d{2}:\d{2}$/),
+  visitType: z.enum(["in-person", "online"]),
+});
+
+export async function POST(req: Request) {
+  const auth = await requirePatient();
+  if ("response" in auth) return auth.response;
+  const parsed = createSchema.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) {
+    return NextResponse.json({ error: "invalid_input" }, { status: 400 });
+  }
+  try {
+    const appointment = appointmentStore.book({
+      patientId: auth.user.id,
+      doctorId: parsed.data.doctorId,
+      dateKey: parsed.data.date,
+      time: parsed.data.time,
+      visitType: parsed.data.visitType,
+    });
+    return NextResponse.json({ appointment: present(appointment) }, { status: 201 });
+  } catch (error) {
+    const response = bookingErrorResponse(error);
+    if (response) return response;
+    throw error;
+  }
+}

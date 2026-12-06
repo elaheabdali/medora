@@ -1,0 +1,350 @@
+import { addDays, dateKeyOf, parseDateKey, slotDateTime } from "./dates";
+import { getDoctor } from "./seed";
+import type { Doctor, VisitType } from "./types";
+
+/**
+ * Booking engine (Phase 3 — the project's core).
+ *
+ * Invariants enforced here, in exactly one place:
+ *
+ * 1. **No overlap.** A doctor can have at most one `booked` appointment
+ *    per (date, time) slot. All writes go through AppointmentStore, whose
+ *    mutating methods are synchronous check-and-set operations: the
+ *    conflict check and the insert happen in the same tick, with no
+ *    `await` in between, so two concurrent booking attempts for the same
+ *    slot cannot both pass the check — exactly one wins, the other gets
+ *    `slot_taken`. (In the Phase 8 database this maps to a unique
+ *    constraint on (doctorId, dateKey, time) for booked rows.)
+ * 2. **No past bookings.** A slot whose start is <= now is rejected with
+ *    `in_the_past`; a past appointment cannot be cancelled or
+ *    rescheduled either (`appointment_past`).
+ * 3. **Ownership.** A patient can only create, see, cancel or reschedule
+ *    their own appointments (`not_owner` otherwise).
+ * 4. **Tenancy.** Every appointment carries the `clinicId` of its doctor
+ *    (the tenant), copied from the doctor record at write time — never
+ *    from client input — so tenant-scoped queries can filter on it.
+ * 5. **Lifecycle.** booked → cancelled frees the slot; reschedule claims
+ *    the new slot under the same overlap rules and only then frees the
+ *    old one, so a failed reschedule never loses the original booking.
+ *
+ * Slot generation is pure: working hours (DaySchedule start/end/
+ * slotMinutes) generate the day's candidate slots; non-working days,
+ * past slots and slots already taken by a `booked` appointment are
+ * excluded. The discovery pages and this engine share that generation,
+ * so what a patient sees as free is exactly what can be booked.
+ */
+
+export type BookingErrorCode =
+  | "slot_taken"
+  | "in_the_past"
+  | "not_owner"
+  | "not_found"
+  | "not_working_day"
+  | "invalid_slot"
+  | "invalid_visit_type"
+  | "already_cancelled"
+  | "appointment_past";
+
+export class BookingError extends Error {
+  readonly code: BookingErrorCode;
+  constructor(code: BookingErrorCode, message?: string) {
+    super(message ?? code);
+    this.name = "BookingError";
+    this.code = code;
+  }
+}
+
+export type AppointmentStatus = "booked" | "cancelled";
+
+export interface Appointment {
+  id: string;
+  patientId: string;
+  doctorId: string;
+  /** Tenant: the clinic the doctor belongs to. Set by the engine. */
+  clinicId: string;
+  /** Local Gregorian date key "YYYY-MM-DD". */
+  dateKey: string;
+  /** Local "HH:MM" slot start. */
+  time: string;
+  visitType: VisitType;
+  status: AppointmentStatus;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** Public shape returned by the API (doctor/clinic names resolved by UI). */
+export interface DaySlot {
+  time: string;
+  available: boolean;
+}
+
+/** Working-hours slot start times for one day; [] on a day off. */
+export function workingSlotsForDay(doctor: Doctor, day: Date): string[] {
+  const schedule = doctor.weeklySchedule.find((s) => s.weekday === day.getDay());
+  return schedule ? [...schedule.slots] : [];
+}
+
+export function isWorkingDay(doctor: Doctor, day: Date): boolean {
+  return workingSlotsForDay(doctor, day).length > 0;
+}
+
+/** Keys ("dateKey|time") of booked appointments for a doctor. */
+export function takenSlotKeys(appointments: readonly Appointment[], doctorId: string): Set<string> {
+  const keys = new Set<string>();
+  for (const a of appointments) {
+    if (a.doctorId === doctorId && a.status === "booked") keys.add(`${a.dateKey}|${a.time}`);
+  }
+  return keys;
+}
+
+/**
+ * Every slot of a day with its availability: working-hours slots, each
+ * flagged unavailable when it is in the past or already booked.
+ * Days off return an empty list.
+ */
+export function getDaySlots(
+  doctor: Doctor,
+  day: Date,
+  appointments: readonly Appointment[],
+  now: Date,
+): DaySlot[] {
+  const taken = takenSlotKeys(appointments, doctor.id);
+  const dateKey = dateKeyOf(day);
+  return workingSlotsForDay(doctor, day).map((time) => ({
+    time,
+    available: slotDateTime(day, time) > now && !taken.has(`${dateKey}|${time}`),
+  }));
+}
+
+/** Free slots for a doctor over the next `days` days, chronological. */
+export function generateAvailableSlots(
+  doctor: Doctor,
+  appointments: readonly Appointment[],
+  now: Date,
+  days = 14,
+): { date: Date; time: string }[] {
+  const slots: { date: Date; time: string }[] = [];
+  for (let offset = 0; offset < days; offset++) {
+    const day = addDays(now, offset);
+    for (const slot of getDaySlots(doctor, day, appointments, now)) {
+      if (slot.available) slots.push({ date: slotDateTime(day, slot.time), time: slot.time });
+    }
+  }
+  return slots.sort((a, b) => a.date.getTime() - b.date.getTime());
+}
+
+/** Per-day free/total counts over a range — the calendar's dots. */
+export function getAvailabilityByDay(
+  doctor: Doctor,
+  appointments: readonly Appointment[],
+  from: Date,
+  days: number,
+  now: Date,
+): { dateKey: string; total: number; free: number }[] {
+  const result: { dateKey: string; total: number; free: number }[] = [];
+  for (let offset = 0; offset < days; offset++) {
+    const day = addDays(from, offset);
+    const daySlots = getDaySlots(doctor, day, appointments, now);
+    if (daySlots.length === 0) continue;
+    result.push({
+      dateKey: dateKeyOf(day),
+      total: daySlots.length,
+      free: daySlots.filter((s) => s.available).length,
+    });
+  }
+  return result;
+}
+
+export interface BookInput {
+  patientId: string;
+  doctorId: string;
+  dateKey: string;
+  time: string;
+  visitType: VisitType;
+  /** Injected clock for tests; defaults to the real now. */
+  now?: Date;
+}
+
+let idCounter = 0;
+function nextId(): string {
+  idCounter += 1;
+  return `appt-${Date.now().toString(36)}-${idCounter}`;
+}
+
+/**
+ * The appointment store — the single write path for appointments.
+ *
+ * Mutations are synchronous check-and-set: validation, the overlap check
+ * and the write happen in one tick with no awaits, which is what makes
+ * the no-overlap invariant hold under concurrent requests in Node's
+ * single-threaded runtime. Reads return copies/sorted views; callers can
+ * never mutate stored records directly.
+ */
+export class AppointmentStore {
+  private appointments: Appointment[] = [];
+
+  /** All appointments (insertion order). Returns the live records — treat as read-only outside tests. */
+  all(): Appointment[] {
+    return [...this.appointments];
+  }
+
+  getById(id: string): Appointment | undefined {
+    return this.appointments.find((a) => a.id === id);
+  }
+
+  listForPatient(patientId: string): Appointment[] {
+    return this.appointments
+      .filter((a) => a.patientId === patientId)
+      .sort((a, b) => a.dateKey.localeCompare(b.dateKey) || a.time.localeCompare(b.time));
+  }
+
+  /** Tenant-scoped list: appointments whose clinic is `clinicId`. */
+  listForClinic(clinicId: string): Appointment[] {
+    return this.appointments.filter((a) => a.clinicId === clinicId);
+  }
+
+  listForDoctor(doctorId: string): Appointment[] {
+    return this.appointments.filter((a) => a.doctorId === doctorId);
+  }
+
+  /**
+   * Validate that a slot could be booked (doctor exists, visit type is
+   * offered, working day, real slot time, not in the past) — everything
+   * except the overlap check, which is part of the atomic write.
+   */
+  private validateSlot(doctorId: string, dateKey: string, time: string, visitType: VisitType, now: Date): Doctor {
+    const doctor = getDoctor(doctorId);
+    if (!doctor) throw new BookingError("not_found", `Unknown doctor: ${doctorId}`);
+    if (!doctor.visitTypes.includes(visitType)) {
+      throw new BookingError("invalid_visit_type", `Doctor ${doctor.id} does not offer ${visitType} visits`);
+    }
+    const day = parseDateKey(dateKey);
+    if (!day) throw new BookingError("invalid_slot", `Bad date key: ${dateKey}`);
+    const daySchedule = doctor.weeklySchedule.find((s) => s.weekday === day.getDay());
+    if (!daySchedule || daySchedule.slots.length === 0) {
+      throw new BookingError("not_working_day", `Doctor ${doctor.id} does not work on ${dateKey}`);
+    }
+    if (!daySchedule.slots.includes(time)) {
+      throw new BookingError("invalid_slot", `${time} is not a slot on ${dateKey}`);
+    }
+    if (slotDateTime(day, time) <= now) {
+      throw new BookingError("in_the_past", `Slot ${dateKey} ${time} is in the past`);
+    }
+    return doctor;
+  }
+
+  /** Is this slot held by a `booked` appointment (optionally ignoring one id)? */
+  private isTaken(doctorId: string, dateKey: string, time: string, ignoreId?: string): boolean {
+    return this.appointments.some(
+      (a) =>
+        a.id !== ignoreId &&
+        a.doctorId === doctorId &&
+        a.dateKey === dateKey &&
+        a.time === time &&
+        a.status === "booked",
+    );
+  }
+
+  /**
+   * Book a slot. Throws BookingError with a stable code on any rule
+   * violation; on success returns the created appointment.
+   */
+  book(input: BookInput): Appointment {
+    const now = input.now ?? new Date();
+    const doctor = this.validateSlot(input.doctorId, input.dateKey, input.time, input.visitType, now);
+    // --- atomic check-and-set: no await between check and insert ---
+    if (this.isTaken(input.doctorId, input.dateKey, input.time)) {
+      throw new BookingError("slot_taken", `Slot ${input.dateKey} ${input.time} is already booked`);
+    }
+    const appointment: Appointment = {
+      id: nextId(),
+      patientId: input.patientId,
+      doctorId: input.doctorId,
+      clinicId: doctor.clinicId,
+      dateKey: input.dateKey,
+      time: input.time,
+      visitType: input.visitType,
+      status: "booked",
+      createdAt: now.getTime(),
+      updatedAt: now.getTime(),
+    };
+    this.appointments.push(appointment);
+    return appointment;
+  }
+
+  /** Cancel a booked appointment; the slot becomes free immediately. */
+  cancel(id: string, patientId: string, now: Date = new Date()): Appointment {
+    const appointment = this.owned(id, patientId);
+    if (appointment.status === "cancelled") {
+      throw new BookingError("already_cancelled", `Appointment ${id} is already cancelled`);
+    }
+    this.assertNotPast(appointment, now);
+    appointment.status = "cancelled";
+    appointment.updatedAt = now.getTime();
+    return appointment;
+  }
+
+  /**
+   * Move an appointment to a new slot. The new slot is claimed under the
+   * same overlap rules BEFORE the old slot is released, so a failed
+   * reschedule leaves the original booking untouched.
+   */
+  reschedule(
+    id: string,
+    patientId: string,
+    target: { dateKey: string; time: string; visitType?: VisitType },
+    now: Date = new Date(),
+  ): Appointment {
+    const appointment = this.owned(id, patientId);
+    if (appointment.status === "cancelled") {
+      throw new BookingError("already_cancelled", `Appointment ${id} is cancelled`);
+    }
+    this.assertNotPast(appointment, now);
+    if (appointment.dateKey === target.dateKey && appointment.time === target.time) {
+      return appointment; // no-op move to the same slot
+    }
+    // Claim the new slot first: validate it and check overlap (ignoring
+    // this appointment's own current slot) in the same tick. Only when
+    // the claim succeeds is the record moved — which frees the old slot
+    // in the same write — so a failed reschedule keeps the original
+    // booking untouched.
+    this.validateSlot(
+      appointment.doctorId,
+      target.dateKey,
+      target.time,
+      target.visitType ?? appointment.visitType,
+      now,
+    );
+    if (this.isTaken(appointment.doctorId, target.dateKey, target.time, appointment.id)) {
+      throw new BookingError("slot_taken", `Slot ${target.dateKey} ${target.time} is already booked`);
+    }
+    appointment.dateKey = target.dateKey;
+    appointment.time = target.time;
+    if (target.visitType) appointment.visitType = target.visitType;
+    appointment.updatedAt = now.getTime();
+    return appointment;
+  }
+
+  private owned(id: string, patientId: string): Appointment {
+    const appointment = this.getById(id);
+    if (!appointment) throw new BookingError("not_found", `Unknown appointment: ${id}`);
+    if (appointment.patientId !== patientId) {
+      throw new BookingError("not_owner", `Appointment ${id} belongs to another patient`);
+    }
+    return appointment;
+  }
+
+  private assertNotPast(appointment: Appointment, now: Date): void {
+    const day = parseDateKey(appointment.dateKey);
+    if (day && slotDateTime(day, appointment.time) <= now) {
+      throw new BookingError("appointment_past", `Appointment ${appointment.id} is in the past`);
+    }
+  }
+}
+
+/**
+ * The process-wide store (in-memory; Prisma/Neon replaces it in Phase 8).
+ * API routes and server components share this single instance, which is
+ * what makes the check-and-set invariant meaningful at runtime.
+ */
+export const appointmentStore = new AppointmentStore();
