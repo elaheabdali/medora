@@ -262,6 +262,17 @@ export class RecordStore {
     return this.prescriptions.find((p) => p.appointmentId === appointmentId && p.patientId === patientId);
   }
 
+  /**
+   * The prescription for one visit, whoever asks — Phase 7's room
+   * summary uses this AFTER its own party check has established that
+   * the caller is the visit's patient or doctor. Never expose it
+   * without that check.
+   */
+  byAppointment(appointmentId: string): Prescription | undefined {
+    const found = this.prescriptions.find((p) => p.appointmentId === appointmentId);
+    return found ? { ...found, items: found.items.map((i) => ({ ...i })) } : undefined;
+  }
+
   listForPatient(patientId: string): Prescription[] {
     return this.prescriptions.filter((p) => p.patientId === patientId).map((p) => ({ ...p, items: p.items.map((i) => ({ ...i })) }));
   }
@@ -283,7 +294,10 @@ export type NotificationType =
   // Phase 6 producers: the visit-fee payment lifecycle.
   | "payment_succeeded"
   | "payment_failed"
-  | "payment_refunded";
+  | "payment_refunded"
+  // Phase 7 producers: the telehealth visit room going live / ending.
+  | "visit_started"
+  | "visit_ended";
 
 export interface PatientNotification {
   id: string;

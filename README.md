@@ -215,6 +215,57 @@ as the source of truth for discovery filters.
   structurally (name + code), not only by `instanceof`. Phase 8
   replaces all of this with the database.
 
+## Phase 7 — what is in this build
+
+- **Telehealth visit room** — every ONLINE appointment gets a visit
+  room with exactly two parties: the appointment's own patient and its
+  own doctor. Access is resolved server-side on every room route from
+  the verified session + the appointment record (a patientId/doctorId
+  from the client is never read): another patient or another doctor —
+  same clinic or foreign — is `403 not_owner`, a secretary or the
+  platform admin is `403 forbidden`, an in-person appointment has no
+  room at all (`409 not_online`), and an unknown id is `404`.
+- **Join window + state machine** — the room opens 15 minutes before
+  the slot (`409 too_early` before that) and stays open until the
+  appointment is completed or cancelled. The room moves
+  `scheduled → waiting` (first party joins) `→ live` (both present)
+  `→ ended` (the doctor ends it). Leaving is presence only — a live
+  room falls back to `waiting`, an emptied room to `scheduled` — and a
+  room that never went live cannot be ended (`409 wrong_state`), nor
+  can a patient end a visit at all (`403`).
+- **Simulated video, honestly labelled** — there is NO WebRTC and no
+  media server in this phase; the UI carries a "Simulated demo call"
+  badge so nobody mistakes it for a real video connection. What is
+  real: presence, the call timer (first-live → end), the waiting
+  room's device check (a local `getUserMedia` preview that never
+  leaves the device and degrades to a designed fallback state when
+  denied or unavailable — it can never crash the page), and the chat.
+- **In-visit chat** — text messages between the two parties only,
+  validated (non-empty after trim, ≤ 1000 chars, Zod + store-level),
+  persisted in the room store, and delivered live over a room-scoped
+  SSE stream (the Phase 4 SSE pattern narrowed to one room: the party
+  check runs before the stream opens; the persisted room state stays
+  the source of truth on reconnect). Chat is open while the room is
+  `waiting` or `live` and read-only afterwards via the summary.
+- **Ending + summary** — ending the call does NOT complete the visit.
+  The doctor completes it — with the prescription — from the room's
+  end screen, through the existing Phase 5 completion endpoint (one
+  path, no duplication); the patient then sees the visit summary
+  (duration, date, the full chat transcript, and the prescription from
+  the same Phase 4 record store their medical record reads). The
+  patient is notified on `visit_started` (exactly once, on the join
+  that takes the room live) and `visit_ended`.
+- **Demo seed** — alongside the seeded history, the demo patient has
+  an imminent, already-paid online visit with the demo doctor
+  (`appt-seed-visit`, seeded on demand by the room/panel entry points
+  only, so it never interferes with the reminder logic), which makes
+  the room joinable at any time in the demo. Entry points: "Join
+  visit" on the appointment in My Appointments and in the doctor's
+  queue.
+- The room store follows the established pattern: in-memory, single
+  write path, pinned to `globalThis`; Phase 8 replaces it with the
+  database like every other store.
+
 ## Phase 6 — what is in this build
 
 - **Visit-fee payment** — every appointment carries the doctor's visit
@@ -318,6 +369,55 @@ npm run build      # production build
 npm run start      # production server
 ```
 
+## Verification (Phase 7, measured)
+
+- Unit tests: **166 passed / 166** (Vitest) — the 145 Phase 1–6 tests
+  plus 21 Phase 7 tests: party resolution (own patient/doctor pass;
+  another patient, a same-clinic doctor and a foreign doctor are
+  `not_owner`; secretary/admin `forbidden`; in-person `not_online`),
+  the join window (opens exactly 15 minutes before the slot;
+  `too_early` before it; completed/cancelled rooms closed; a
+  checked-in online visit still joinable), the state machine
+  (scheduled → waiting → live with `liveAt`, idempotent re-join,
+  leave falling back live → waiting → scheduled, ending only from
+  live, duration derived from first-live → end), chat validation
+  (empty/over-1000-char/non-string rejected; closed before arrival
+  and after the end; per-room isolation), and the end-of-visit
+  integration — after the room ends, the doctor completes through
+  the Phase 5 path and the patient reads the prescription in the
+  record store while another patient cannot, with the
+  `visit_completed` + `prescription_ready` notifications present.
+- `npm run typecheck` — clean. Lint — no new problems in Phase 7
+  files (the repo still carries the Phase 1 font warning and 4
+  pre-existing react-hooks errors in Phase 6 components, verified
+  present on the Phase 6 tree as well).
+- Production build — passes; routes add the visit room page
+  (`/[locale]/visit/[id]`) and the room endpoints (`/api/visits/:id`,
+  `/join`, `/leave`, `/end`, `/messages`, `/stream`, `/summary`).
+- Production server smoke check (with `DEMO_OTP=true` and
+  `PAYMENT_PROVIDER=mock`, HTTP + rendered-HTML structural checks —
+  no live-browser visual check was performed, and no real
+  camera/microphone check: the device check is exercised only as a
+  UI state in a real browser): **48/48 checks passed**. The seeded
+  online visit's room opens for the demo patient (window `open`,
+  `scheduled`); anonymous is `401`, secretary and admin are `403
+  forbidden`, the in-person history visit is `409 not_online`, an
+  unknown id is `404`; the patient joins (`waiting`), the doctor
+  joins (`live`, `liveAt` stamped) and the doctor's room SSE stream
+  delivers the live transition; chat flows both ways and persists in
+  order, an empty message is `400 invalid_message`, a secretary post
+  is `403`, chat after the end is `409 wrong_state`; the patient
+  cannot end the visit (`403`), the doctor ends it, a second end is
+  `409`; the summary shows duration + the 2-message transcript with
+  no prescription yet, the doctor completes with a prescription from
+  the end flow (the Phase 5 endpoint), and the patient's summary and
+  medical record then show that prescription, with `visit_started`,
+  `visit_ended`, `visit_completed` and `prescription_ready`
+  notifications in the feed. A future online booking's room correctly
+  reports `too_early` / window `before`. Phase 1–6 spot checks pass
+  (landing/discovery 200, book → mock-pay initiation, secretary queue
+  Pars-only with zero Sina data).
+
 ## Verification (Phase 6, measured)
 
 - Unit tests: **145 passed / 145** (Vitest) — the 117 Phase 1–5 tests
@@ -379,7 +479,7 @@ Phase 1: scaffold + discovery ✓ · Phase 2: OTP auth + multi-tenancy +
 roles ✓ · Phase 3: Jalali booking engine ✓ · Phase 4: patient panel +
 medical record + live reminders ✓ · Phase 5: doctor/clinic panels ✓ ·
 Phase 6: payments + clinic subscriptions ✓ · Phase 7: telehealth
-visit room · Phase 8: hardening + launch.
+visit room ✓ · Phase 8: hardening + launch.
 
 ## License
 

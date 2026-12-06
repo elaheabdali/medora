@@ -7,7 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link } from "@/i18n/navigation";
 import { dateKeyOf, formatDate, formatTime, formatWeekday, parseDateKey } from "@/lib/dates";
 import { Badge, Card } from "./ui/Card";
-import { Button } from "./ui/Button";
+import { Button, ButtonLink } from "./ui/Button";
 
 /**
  * My appointments (Phase 3 booking surface inside the patient panel).
@@ -72,6 +72,7 @@ const ERROR_KEYS = [
 export function MyAppointments() {
   const t = useTranslations("Booking");
   const tb = useTranslations("Billing");
+  const tv = useTranslations("Visit");
   const locale = useLocale();
   const loc = locale as "fa" | "en";
   const searchParams = useSearchParams();
@@ -295,6 +296,10 @@ export function MyAppointments() {
             const payable =
               (a.status === "booked" || a.status === "checked_in") &&
               (a.paymentStatus === "unpaid" || a.paymentStatus === "failed");
+            // Phase 7: online visits get a room entry point while the
+            // appointment is live (booked/checked_in). The room page
+            // itself shows the not-yet state before the join window.
+            const joinable = a.visitType === "online" && (a.status === "booked" || a.status === "checked_in");
             return (
               <li key={a.id} className="rounded-2xl border border-border bg-background p-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
@@ -339,8 +344,14 @@ export function MyAppointments() {
                   </div>
                 </div>
 
-                {reschedulingId !== a.id && (actionable || payable) && (
+                {reschedulingId !== a.id && (actionable || payable || joinable) && (
                   <div className="mt-3 flex flex-wrap gap-2">
+                    {joinable && (
+                      <ButtonLink size="sm" href={`/visit/${a.id}`}>
+                        <Video className="h-4 w-4" />
+                        {tv("joinVisit")}
+                      </ButtonLink>
+                    )}
                     {payable && (
                       <Button size="sm" disabled={busyId === a.id} onClick={() => void pay(a)}>
                         <CreditCard className="h-4 w-4" />

@@ -9,7 +9,7 @@ import { z } from "zod";
 import { formatDate, formatTime, formatWeekday, parseDateKey } from "@/lib/dates";
 import { SLOT_MINUTE_CHOICES } from "@/lib/schedule";
 import { Badge, Card } from "./ui/Card";
-import { Button } from "./ui/Button";
+import { Button, ButtonLink } from "./ui/Button";
 import { FieldLabel, Input, Select } from "./ui/Field";
 
 /**
@@ -110,6 +110,7 @@ const DISPLAY_ORDER = [6, 0, 1, 2, 3, 4, 5]; // Saturday first
 
 export function DoctorPanel() {
   const t = useTranslations("Staff");
+  const tv = useTranslations("Visit");
   const locale = useLocale();
   const loc = locale as "fa" | "en";
 
@@ -289,7 +290,7 @@ export function DoctorPanel() {
           {statusBadge(a)}
         </div>
         {actionable && completingId !== a.id && (
-          <div className="mt-3">
+          <div className="mt-3 flex flex-wrap gap-2">
             <Button
               size="sm"
               variant="outline"
@@ -303,6 +304,11 @@ export function DoctorPanel() {
               <CheckCircle2 className="h-4 w-4" />
               {t("completeVisit")}
             </Button>
+            {a.visitType === "online" && (a.status === "booked" || a.status === "checked_in") && (
+              <ButtonLink size="sm" href={`/visit/${a.id}`}>
+                {tv("joinVisit")}
+              </ButtonLink>
+            )}
           </div>
         )}
         {completingId === a.id && (

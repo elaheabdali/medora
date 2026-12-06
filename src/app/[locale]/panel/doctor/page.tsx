@@ -3,6 +3,7 @@ import { DoctorPanel } from "@/components/DoctorPanel";
 import { PanelShell } from "@/components/PanelShell";
 import { Card } from "@/components/ui/Card";
 import { getClinic, getSpecialty } from "@/lib/seed";
+import { ensureVisitSeed } from "@/lib/patient-seed";
 import { getDoctorInScope, tenantContextForUser } from "@/lib/tenant";
 import { findUserById } from "@/lib/users";
 import { requireRole } from "@/server/guard";
@@ -13,6 +14,9 @@ export default async function DoctorPanelPage({ params }: { params: Promise<{ lo
   const session = await requireRole(locale, "doctor");
   const user = findUserById(session.userId);
   if (!user) return null;
+  // Phase 7: the demo's imminent online visit appears in the queue
+  // with its Join entry point.
+  ensureVisitSeed();
   const t = await getTranslations("Panel");
   const loc = locale as "fa" | "en";
 

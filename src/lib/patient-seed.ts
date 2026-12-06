@@ -28,6 +28,8 @@ import { findUserById } from "./users";
 
 export const DEMO_PATIENT_ID = "u_patient";
 export const HISTORY_APPOINTMENT_IDS = ["appt-seed-history-1", "appt-seed-history-2"] as const;
+/** Phase 7: the always-joinable imminent online visit (see below). */
+export const VISIT_APPOINTMENT_ID = "appt-seed-visit";
 
 /** Most recent past working slot for a doctor within `withinDays`. */
 function recentPastSlot(doctorId: string, withinDays: number, now: Date): { dateKey: string; time: string } | undefined {
@@ -161,6 +163,50 @@ function seedRecords(history: Appointment[], now: Date): void {
       uploadedAt: now.getTime(),
     });
   }
+}
+
+/**
+ * Phase 7 demo seed: an ONLINE appointment for the demo patient with
+ * the demo doctor (Dr. Sara Mohammadi) starting a few minutes from the
+ * first seed, so the visit room is always inside its join window in
+ * the demo (a real booking's room opens 15 minutes before its slot —
+ * the seeded history shows the record side, this one shows the room).
+ * The start time is placed at minute :07/:37 past the half hour —
+ * never a real schedule slot (slots align to :00/:30), so the seeded
+ * visit can never collide with a bookable slot in takenSlotKeys. The
+ * fee is snapshotted and marked paid, like a visit that was booked
+ * and paid ahead of time.
+ */
+/**
+ * Seed the imminent online visit on demand. Deliberately NOT part of
+ * ensurePatientSeed: the visit seed is an upcoming appointment, and
+ * folding it into the general seed would change what "the patient's
+ * next appointment" means for the Phase 4 reminder logic. The visit
+ * entry points (room routes, both panels) call this instead.
+ */
+export function ensureVisitSeed(now: Date = new Date()): void {
+  if (appointmentStore.getById(VISIT_APPOINTMENT_ID)) return;
+  const doctor = getDoctor("dr-sara-mohammadi");
+  if (!doctor) return;
+  const start = new Date(now.getTime() + 3 * 60_000);
+  for (let i = 0; i < 90 && start.getMinutes() % 30 !== 7; i++) {
+    start.setTime(start.getTime() + 60_000);
+  }
+  const time = `${String(start.getHours()).padStart(2, "0")}:${String(start.getMinutes()).padStart(2, "0")}`;
+  appointmentStore.insertSeeded({
+    id: VISIT_APPOINTMENT_ID,
+    patientId: DEMO_PATIENT_ID,
+    doctorId: doctor.id,
+    clinicId: doctor.clinicId,
+    dateKey: dateKeyOf(start),
+    time,
+    visitType: "online",
+    status: "booked",
+    feeToman: doctor.feeToman,
+    paymentStatus: "paid",
+    createdAt: now.getTime(),
+    updatedAt: now.getTime(),
+  });
 }
 
 let seeded = false;
@@ -315,6 +361,42 @@ export function notifyPaymentEvent(
     appointmentId: appointment.id,
     title: copy.title,
     body: copy.body,
+  });
+}
+
+/**
+ * Phase 7 producers: the visit room going live and the doctor ending
+ * it. Both notify the patient (the NotificationStore is the patient's
+ * feed); the producers are called by the room routes only after the
+ * room store has committed the transition — visit_started exactly once
+ * per room (on the join that takes it live), visit_ended on the end.
+ */
+export function notifyVisitStarted(appointment: Appointment): PatientNotification {
+  const { doctorFa, doctorEn, when } = appointmentText(appointment);
+  return notificationStore.add({
+    patientId: appointment.patientId,
+    type: "visit_started",
+    appointmentId: appointment.id,
+    title: { fa: "ویزیت آنلاین شروع شد", en: "Online visit started" },
+    body: {
+      fa: `ویزیت آنلاین شما با ${doctorFa} (${when}) آغاز شد؛ پزشک وارد اتاق ویزیت شده است.`,
+      en: `Your online visit with ${doctorEn} (${when}) has started; the doctor has joined the visit room.`,
+    },
+  });
+}
+
+export function notifyVisitEnded(appointment: Appointment, durationMs?: number): PatientNotification {
+  const { doctorFa, doctorEn, when } = appointmentText(appointment);
+  const minutes = durationMs !== undefined ? Math.max(1, Math.round(durationMs / 60_000)) : undefined;
+  return notificationStore.add({
+    patientId: appointment.patientId,
+    type: "visit_ended",
+    appointmentId: appointment.id,
+    title: { fa: "ویزیت آنلاین پایان یافت", en: "Online visit ended" },
+    body: {
+      fa: `ویزیت آنلاین شما با ${doctorFa} (${when}) پایان یافت${minutes ? `؛ مدت ویزیت ${minutes} دقیقه بود` : ""}. خلاصه‌ی ویزیت در اتاق ویزیت و پرونده‌ی شما در دسترس است.`,
+      en: `Your online visit with ${doctorEn} (${when}) has ended${minutes ? `; it lasted ${minutes} minute${minutes === 1 ? "" : "s"}` : ""}. The visit summary is available in the visit room and your record.`,
+    },
   });
 }
 

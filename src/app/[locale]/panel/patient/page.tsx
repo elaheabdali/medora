@@ -8,7 +8,7 @@ import { ProfileForm } from "@/components/ProfileForm";
 import { Card } from "@/components/ui/Card";
 import { ButtonLink } from "@/components/ui/Button";
 import { findUserById } from "@/lib/users";
-import { ensurePatientSeed } from "@/lib/patient-seed";
+import { ensurePatientSeed, ensureVisitSeed } from "@/lib/patient-seed";
 import { requireRole } from "@/server/guard";
 
 export default async function PatientPanelPage({ params }: { params: Promise<{ locale: string }> }) {
@@ -20,6 +20,10 @@ export default async function PatientPanelPage({ params }: { params: Promise<{ l
   // Phase 4: the demo patient's history/records are seeded into the real
   // stores before anything renders, so the panel below shows real data.
   ensurePatientSeed();
+  // Phase 7: the imminent online visit (with its Join entry point in
+  // My Appointments) is seeded on demand, separately from the record
+  // seed above.
+  ensureVisitSeed();
   const t = await getTranslations("Panel");
   const loc = locale as "fa" | "en";
 
