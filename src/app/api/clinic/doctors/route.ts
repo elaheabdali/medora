@@ -41,18 +41,22 @@ export async function GET() {
   }
 }
 
-const localized = z.object({ fa: z.string(), en: z.string() });
+const localized = z.object({ fa: z.string().min(1).max(200), en: z.string().min(1).max(200) }).strict();
 
-const postSchema = z.object({
-  clinicId: z.string().optional(),
-  name: localized,
-  specialtyId: z.string().min(1),
-  feeToman: z.number().int(),
-  visitTypes: z.array(z.enum(["in-person", "online"])).min(1),
-  insurances: z.array(z.string()).optional(),
-  experienceYears: z.number().int().optional(),
-  bio: localized.optional(),
-});
+const postSchema = z
+  .object({
+    clinicId: z.string().optional(),
+    name: localized,
+    specialtyId: z.string().min(1),
+    // Phase 8: fee was an unbounded integer at the schema edge; the
+    // domain already requires a positive fee — bound it here too.
+    feeToman: z.number().int().min(1).max(100_000_000),
+    visitTypes: z.array(z.enum(["in-person", "online"])).min(1),
+    insurances: z.array(z.string()).max(10).optional(),
+    experienceYears: z.number().int().min(0).max(80).optional(),
+    bio: localized.optional(),
+  })
+  .strict();
 
 export async function POST(req: Request) {
   const auth = await requireRoleUser("secretary");

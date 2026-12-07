@@ -22,15 +22,20 @@ export async function GET() {
   return NextResponse.json({ profile });
 }
 
-const patchSchema = z.object({
-  fullName: z.object({ fa: z.string().min(1).max(120), en: z.string().min(1).max(120) }).optional(),
-  nationalCode: z.string().max(10).optional(),
-  birthDate: z.string().max(10).optional(),
-  gender: z.enum(["female", "male", "other", ""]).optional(),
-  bloodType: z.enum([...BLOOD_TYPES, ""]).optional(),
-  allergies: z.string().max(500).optional(),
-  medicalNotes: z.string().max(1000).optional(),
-});
+const patchSchema = z
+  .object({
+    fullName: z
+      .object({ fa: z.string().min(1).max(120), en: z.string().min(1).max(120) })
+      .strict()
+      .optional(),
+    nationalCode: z.string().regex(/^\d{10}$/).optional(),
+    birthDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    gender: z.enum(["female", "male", "other", ""]).optional(),
+    bloodType: z.enum([...BLOOD_TYPES, ""]).optional(),
+    allergies: z.string().max(500).optional(),
+    medicalNotes: z.string().max(1000).optional(),
+  })
+  .strict();
 
 export async function PATCH(req: Request) {
   const auth = await requirePatient();

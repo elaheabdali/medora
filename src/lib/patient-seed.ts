@@ -173,9 +173,12 @@ function seedRecords(history: Appointment[], now: Date): void {
  * the seeded history shows the record side, this one shows the room).
  * The start time is placed at minute :07/:37 past the half hour —
  * never a real schedule slot (slots align to :00/:30), so the seeded
- * visit can never collide with a bookable slot in takenSlotKeys. The
- * fee is snapshotted and marked paid, like a visit that was booked
- * and paid ahead of time.
+ * visit can never collide with a bookable slot in takenSlotKeys — and
+ * always 5–14 minutes ahead, so the room (which opens 15 minutes
+ * before its slot) is inside its join window from the moment the
+ * server starts. The plain next-grid-slot alignment could land up to
+ * ~30 minutes out, leaving the room "not yet open" when the E2E visit
+ * test reaches it — a timing flake, fixed here in Phase 8.
  */
 /**
  * Seed the imminent online visit on demand. Deliberately NOT part of
@@ -188,17 +191,25 @@ export function ensureVisitSeed(now: Date = new Date()): void {
   if (appointmentStore.getById(VISIT_APPOINTMENT_ID)) return;
   const doctor = getDoctor("dr-sara-mohammadi");
   if (!doctor) return;
-  const start = new Date(now.getTime() + 3 * 60_000);
-  for (let i = 0; i < 90 && start.getMinutes() % 30 !== 7; i++) {
-    start.setTime(start.getTime() + 60_000);
+  const start = new Date(now.getTime() + 5 * 60_000);
+  // Prefer the :07/:37 grid when the next grid slot is inside the
+  // 15-minute join window; otherwise fall back to now + 5 minutes
+  // nudged off the :00/:30 grid, so the room is open immediately.
+  const grid = new Date(start);
+  for (let i = 0; i < 30 && grid.getMinutes() % 30 !== 7; i++) {
+    grid.setTime(grid.getTime() + 60_000);
   }
-  const time = `${String(start.getHours()).padStart(2, "0")}:${String(start.getMinutes()).padStart(2, "0")}`;
+  const slot = grid.getTime() - now.getTime() <= 14 * 60_000 ? grid : start;
+  if (slot !== grid && slot.getMinutes() % 30 === 0) {
+    slot.setTime(slot.getTime() + 7 * 60_000);
+  }
+  const time = `${String(slot.getHours()).padStart(2, "0")}:${String(slot.getMinutes()).padStart(2, "0")}`;
   appointmentStore.insertSeeded({
     id: VISIT_APPOINTMENT_ID,
     patientId: DEMO_PATIENT_ID,
     doctorId: doctor.id,
     clinicId: doctor.clinicId,
-    dateKey: dateKeyOf(start),
+    dateKey: dateKeyOf(slot),
     time,
     visitType: "online",
     status: "booked",

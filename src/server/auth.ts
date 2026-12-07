@@ -32,9 +32,49 @@ interface OtpRecord {
   attempts: number;
 }
 
-// In-memory OTP store (Phase 2). Replaced by the database store in Phase 8.
-const otpByPhone = new Map<string, OtpRecord>();
-const otpRequestTimes = new Map<string, number[]>();
+// In-memory OTP store (Phase 2). Persisted to the database store in
+// Phase 8 when DATABASE_URL is configured (see server/db-sync.ts);
+// the hook below is a no-op in memory-only mode and in tests.
+//
+// Pinned to `globalThis`: Next.js production builds can give the
+// instrumentation layer and the route-handler layer separate module
+// instances of this file — a plain module-level `Map` written by the
+// route handlers would be invisible to db-sync's persistOtp (the
+// Phase 5 module-split bug class; see lib/seed.ts).
+const otpGlobal = globalThis as unknown as {
+  __medoraOtpByPhone?: Map<string, OtpRecord>;
+  __medoraOtpRequestTimes?: Map<string, number[]>;
+};
+const otpByPhone: Map<string, OtpRecord> = (otpGlobal.__medoraOtpByPhone ??= new Map());
+const otpRequestTimes: Map<string, number[]> = (otpGlobal.__medoraOtpRequestTimes ??= new Map());
+
+/**
+ * Phase 8 write-through hook for OTP records. Pinned to `globalThis`
+ * (not a module-level `let`): Next.js production builds can give the
+ * instrumentation layer and the route-handler layer separate module
+ * instances of this file — a plain `let` set by db-sync would be
+ * invisible to the route handlers that call requestOtp/verifyOtp
+ * (the Phase 5 module-split bug class; see lib/seed.ts).
+ */
+const otpHookGlobal = globalThis as unknown as { __medoraOtpOnWrite?: () => void };
+
+export function setOtpOnWrite(fn: (() => void) | undefined): void {
+  otpHookGlobal.__medoraOtpOnWrite = fn;
+}
+
+/** Current OTP challenges, for the Phase 8 persistence layer. */
+export function listOtpChallenges(): { phone: string; record: OtpRecord }[] {
+  return [...otpByPhone.entries()].map(([phone, record]) => ({ phone, record: { ...record } }));
+}
+
+/** Hydration path (Phase 8): load one stored challenge verbatim. */
+export function restoreOtpChallenge(phone: string, record: OtpRecord): void {
+  if (!otpByPhone.has(phone)) otpByPhone.set(phone, { ...record });
+}
+
+function otpChanged(): void {
+  otpHookGlobal.__medoraOtpOnWrite?.();
+}
 
 function secret(): string {
   return process.env.AUTH_SECRET ?? "medora-dev-secret-do-not-use-in-production";
@@ -69,6 +109,7 @@ export function requestOtp(phone: string): RequestOtpResult {
   const code = String(randomInt(10000, 100000)); // 5 digits
   otpByPhone.set(phone, { codeHash: hmac(`otp:${phone}:${code}`), expiresAt: now + OTP_TTL_MS, attempts: 0 });
   otpRequestTimes.set(phone, [...recent, now]);
+  otpChanged();
 
   return isDemoOtp() ? { ok: true, demoCode: code } : { ok: true };
 }
@@ -78,11 +119,16 @@ export function verifyOtp(phone: string, code: string): User | undefined {
   if (!record) return undefined;
   if (Date.now() > record.expiresAt || record.attempts >= 5) {
     otpByPhone.delete(phone);
+    otpChanged();
     return undefined;
   }
   record.attempts += 1;
-  if (!safeEqual(record.codeHash, hmac(`otp:${phone}:${code}`))) return undefined;
+  if (!safeEqual(record.codeHash, hmac(`otp:${phone}:${code}`))) {
+    otpChanged();
+    return undefined;
+  }
   otpByPhone.delete(phone);
+  otpChanged();
   return findUserByPhone(phone);
 }
 

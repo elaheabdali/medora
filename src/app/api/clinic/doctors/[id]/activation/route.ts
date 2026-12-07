@@ -11,7 +11,7 @@ import { requireRoleUser, staffErrorResponse } from "@/server/staff-api";
  * another clinic is rejected (403 tenant_access_denied).
  */
 
-const bodySchema = z.object({ active: z.boolean() });
+const bodySchema = z.object({ active: z.boolean() }).strict();
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireRoleUser("secretary");

@@ -28,7 +28,7 @@ export function MockPayActions({ authority }: { authority: string }) {
       });
       if (!res.ok) throw new Error("decision failed");
       const data = (await res.json()) as { callbackUrl: string };
-      window.location.href = data.callbackUrl;
+      window.location.assign(data.callbackUrl);
     } catch {
       setError(true);
       setBusy(null);

@@ -212,6 +212,18 @@ function nextId(): string {
 export class AppointmentStore {
   private appointments: Appointment[] = [];
 
+  /**
+   * Phase 8: optional write-through hook (set by server/db-sync.ts
+   * when DATABASE_URL is configured). Called after every mutation so
+   * the durable store follows the in-memory one; undefined in tests
+   * and in memory-only mode, where it is a no-op.
+   */
+  onWrite?: () => void;
+
+  private changed(): void {
+    this.onWrite?.();
+  }
+
   /** All appointments (insertion order). Returns the live records — treat as read-only outside tests. */
   all(): Appointment[] {
     return [...this.appointments];
@@ -224,7 +236,10 @@ export class AppointmentStore {
    * once per id. Not reachable from any API route.
    */
   insertSeeded(appointment: Appointment): void {
-    if (!this.appointments.some((a) => a.id === appointment.id)) this.appointments.push(appointment);
+    if (!this.appointments.some((a) => a.id === appointment.id)) {
+      this.appointments.push(appointment);
+      this.changed();
+    }
   }
 
   getById(id: string): Appointment | undefined {
@@ -315,6 +330,7 @@ export class AppointmentStore {
       updatedAt: now.getTime(),
     };
     this.appointments.push(appointment);
+    this.changed();
     return appointment;
   }
 
@@ -336,6 +352,7 @@ export class AppointmentStore {
     this.assertNotPast(appointment, now);
     appointment.status = "cancelled";
     appointment.updatedAt = now.getTime();
+    this.changed();
     return appointment;
   }
 
@@ -359,6 +376,7 @@ export class AppointmentStore {
     }
     appointment.status = "checked_in";
     appointment.updatedAt = now.getTime();
+    this.changed();
     return appointment;
   }
 
@@ -380,6 +398,7 @@ export class AppointmentStore {
     }
     appointment.status = "completed";
     appointment.updatedAt = now.getTime();
+    this.changed();
     return appointment;
   }
 
@@ -427,6 +446,7 @@ export class AppointmentStore {
     appointment.time = target.time;
     if (target.visitType) appointment.visitType = target.visitType;
     appointment.updatedAt = now.getTime();
+    this.changed();
     return appointment;
   }
 
@@ -445,6 +465,7 @@ export class AppointmentStore {
     if (!appointment || !from.includes(appointment.paymentStatus)) return undefined;
     appointment.paymentStatus = to;
     appointment.updatedAt = now.getTime();
+    this.changed();
     return appointment;
   }
 
@@ -473,6 +494,7 @@ export class AppointmentStore {
     if (!appointment || appointment.status !== "cancelled" || appointment.paymentStatus !== "paid") return undefined;
     appointment.paymentStatus = "refunded";
     appointment.updatedAt = now.getTime();
+    this.changed();
     return appointment;
   }
 

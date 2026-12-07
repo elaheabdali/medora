@@ -184,6 +184,13 @@ export function previewPlanChange(
 export class SubscriptionStore {
   private byClinic = new Map<string, ClinicSubscription>();
 
+  /** Phase 8 write-through hook (see lib/booking.ts). */
+  onWrite?: () => void;
+
+  private changed(): void {
+    this.onWrite?.();
+  }
+
   get(clinicId: string): ClinicSubscription | undefined {
     const sub = this.byClinic.get(clinicId);
     return sub ? { ...sub } : undefined;
@@ -196,6 +203,7 @@ export class SubscriptionStore {
 
   save(sub: ClinicSubscription): void {
     this.byClinic.set(sub.clinicId, sub);
+    this.changed();
   }
 
   all(): ClinicSubscription[] {

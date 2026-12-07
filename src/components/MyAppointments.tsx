@@ -81,14 +81,15 @@ export function MyAppointments() {
   const [appointments, setAppointments] = useState<AppointmentView[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState(false);
-  const [payNotice, setPayNotice] = useState<"success" | "failed" | null>(null);
+
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  /* Returning from the gateway: ?payment=success|failed (the callback
-     has already settled server-side; this only drives the banner). */
-  useEffect(() => {
-    if (paymentFlag === "success" || paymentFlag === "failed") setPayNotice(paymentFlag);
-  }, [paymentFlag]);
+  // Returning from the gateway: ?payment=success|failed (the callback
+  // has already settled server-side; this only drives the banner).
+  // Derived during render, never copied into state inside an effect.
+  const [payDismissed, setPayDismissed] = useState(false);
+  const payNotice: "success" | "failed" | null =
+    !payDismissed && (paymentFlag === "success" || paymentFlag === "failed") ? paymentFlag : null;
 
   // Reschedule picker state (one appointment at a time).
   const [reschedulingId, setReschedulingId] = useState<string | null>(null);
@@ -169,7 +170,7 @@ export function MyAppointments() {
   async function pay(a: AppointmentView) {
     setError(null);
     setNotice(false);
-    setPayNotice(null);
+    setPayDismissed(true);
     setBusyId(a.id);
     try {
       const res = await fetch(`/api/payments/appointments/${a.id}`, {
@@ -181,7 +182,7 @@ export function MyAppointments() {
       if (!res.ok || !data?.payUrl) throw new Error(data?.error ?? "generic");
       // Hand the browser to the gateway (the in-app mock page in demo
       // mode); the callback settles and redirects back to this panel.
-      window.location.href = data.payUrl;
+      window.location.assign(data.payUrl);
     } catch (err) {
       setError(errorMessage(err instanceof Error ? err.message : undefined));
       setBusyId(null);

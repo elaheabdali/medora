@@ -14,9 +14,11 @@ import { requireRoomParty, visitErrorResponse } from "@/server/visit-api";
  * room's SSE subscribers.
  */
 
-const bodySchema = z.object({
-  text: z.string().min(1).max(MAX_CHAT_CHARS),
-});
+const bodySchema = z
+  .object({
+    text: z.string().min(1).max(MAX_CHAT_CHARS),
+  })
+  .strict();
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;

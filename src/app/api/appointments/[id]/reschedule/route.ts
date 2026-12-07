@@ -12,11 +12,13 @@ import { bookingErrorResponse, requirePatient } from "@/server/booking-api";
  * rejected move (e.g. slot_taken) leaves the original booking intact.
  */
 
-const bodySchema = z.object({
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  time: z.string().regex(/^\d{2}:\d{2}$/),
-  visitType: z.enum(["in-person", "online"]).optional(),
-});
+const bodySchema = z
+  .object({
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    time: z.string().regex(/^\d{2}:\d{2}$/),
+    visitType: z.enum(["in-person", "online"]).optional(),
+  })
+  .strict();
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requirePatient();

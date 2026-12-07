@@ -353,6 +353,95 @@ as the source of truth for discovery filters.
   (single write path, pinned to `globalThis`). Phase 8 replaces them
   with the database, like every other store.
 
+## Phase 8 — what is in this build
+
+Final phase: hardening, Neon + Prisma persistence, Playwright E2E,
+CI, and launch readiness.
+
+- **Security headers on every response** (via `next.config.ts`):
+  CSP (`default-src 'self'`, `frame-ancestors 'none'` — `script-src`
+  keeps `'unsafe-inline'` because the App Router streams inline
+  bootstrap/RSC payloads), `X-Content-Type-Options: nosniff`,
+  `Referrer-Policy: strict-origin-when-cross-origin`,
+  `Permissions-Policy` with `camera=(self), microphone=(self)` (the
+  Phase 7 visit room uses `getUserMedia`) and `geolocation=()`,
+  `X-Frame-Options: DENY`, HSTS `max-age=63072000;
+  includeSubDomains; preload`. Verified live on a production server
+  (page and API responses).
+- **Zod audit of all 37 API routes**: no `z.coerce` and no
+  `.passthrough` anywhere; every body schema is `.strict()` with
+  bounds (fee 1–100,000,000 Toman, `slotMinutes` 10–120, national
+  code `/^\d{10}$/`, document size ≤ 2,000,000 bytes, ids ≤ 128
+  chars). Payment callbacks keep the Phase 6 amount binding
+  (regex `\d+` + `amount_mismatch` 409 + provider verification).
+- **Shared rate limiter** (`src/server/rate-limit.ts`, in-memory,
+  per-IP + per-key, 429 with `Retry-After`): OTP request 5/10 min
+  per IP (on top of the existing per-phone 3/10 min), OTP verify
+  10/10 min, payment start 20/min, subscription 10/min. The
+  callback route is deliberately unlimited (idempotent replay-safe).
+- **Attack tests** (`src/server/attack.test.ts`, 16 tests): duplicate
+  callback settles exactly one ledger entry (including a
+  tampered-amount replay after settlement), retried cancel refunds
+  at most once, tampered/zero/negative callback amounts rejected
+  with the honest callback still settling, negative/zero/fractional
+  doctor fees rejected, paying a cancelled appointment
+  `not_payable`, paying twice `already_paid`, cross-role access
+  forbidden for every role pair, IDOR on appointments/documents/
+  prescriptions/visit rooms blocked (`not_owner`, 403), and an
+  expired subscription blocking doctor adds.
+- **Lint is zero errors**: the 4 pre-existing react-hooks errors in
+  Phase 6 components are fixed (state derived during render instead
+  of setState-in-effect; `window.location.href` →
+  `window.location.assign()`), and the Phase 1 font warning is
+  suppressed with an explanatory comment (next/font/google cannot
+  fetch at build time on restricted networks).
+- **Branded pages**: localized error/404 pages (FA/EN), `robots.ts`
+  + `sitemap.ts` (38 URLs), FA/EN terms + privacy pages with a
+  prominent demo disclaimer, MIT LICENSE.
+- **Neon + Prisma persistence**: schema with 18 tables (clinics,
+  doctors, users, appointments, payment intents + append-only
+  ledger, subscription plans/periods, profiles, documents,
+  prescriptions, notifications, visit rooms + chat messages), money
+  as BigInt Toman, idempotent callback keys, and a partial unique
+  index enforcing no overlapping appointments per doctor+slot
+  (Prisma cannot express partial indexes; the migration appends it
+  by hand). Migration `0001_init` applied to the real Neon database;
+  `prisma/seed.ts` reuses the app's own seed modules as source of
+  truth. Design decision: instead of a full async rewrite of the
+  sync in-memory stores, Neon is the durable store and the
+  in-memory stores are a per-process cache — hydration at server
+  startup plus write-through on every mutation
+  (`src/server/db-sync.ts`, `src/server/db.ts`,
+  `src/instrumentation.ts`). The app runs on `DATABASE_URL` when
+  set and falls back to memory-only when unset; the production
+  build passes with no `DATABASE_URL`. Trade-off (documented in
+  the file): a crash between a mutation and its write-through can
+  lose that write, and two processes do not see each other's writes
+  until restart; the schema already carries the invariants for a
+  future per-request adapter. Two real bugs found and fixed while
+  verifying write-through: the OTP map and the OTP/directory
+  write-through hooks were module-level state, invisible across
+  Next.js module layers — all three are now pinned to `globalThis`
+  (the Phase 5 module-split pattern). The seeded visit's start time
+  is now always 5–14 minutes ahead (was: next :07/:37 grid slot,
+  up to ~30 minutes out), so its room is inside the 15-minute join
+  window from server start — this fixed a timing flake in the E2E
+  visit test.
+- **Playwright E2E** (`e2e/`, `npm run test:e2e`, separate from
+  `npm test`): discovery → OTP login → book online → mock payment
+  → join visit room → chat → doctor ends + completes, plus a
+  cross-tenant denial and public-page/header checks. **15/15
+  passed** (run twice green after the seed fix above).
+- **CI** (`.github/workflows/ci.yml`): install, typecheck, lint,
+  unit tests, production build, E2E. **Vercel** (`vercel.json`):
+  functions pinned to `fra1` (Frankfurt, next to Neon — the
+  Qestino Phase 8 root-cause fix for panel lag).
+- `scripts/smoke.mjs` (58 checks: public pages, headers, OTP,
+  booking + 409, mock payment + refund, reschedule rules, tenant
+  isolation, visit room, admin billing, SSE, rate limit) and
+  `scripts/db-counts.ts` (Neon row counts) are kept in the repo
+  for repeat verification.
+
 ## Stack
 
 Next.js · React · TypeScript (strict) · Tailwind CSS · next-intl ·
@@ -368,6 +457,42 @@ npm test           # unit tests
 npm run build      # production build
 npm run start      # production server
 ```
+
+## Verification (Phase 8, measured)
+
+- Unit tests: **189 passed / 189** (Vitest, 15 files) — the 166
+  Phase 1–7 tests plus 16 attack tests and 7 rate-limit tests.
+- `npm run typecheck` — clean. `npm run lint` — zero errors.
+- Production build — passes **with and without `DATABASE_URL`
+  set**.
+- Playwright E2E: **15 passed / 15** (Chromium), run twice green
+  after the visit-seed timing fix (the first post-fix run had
+  failed once on the old seed: the seeded visit slot landed more
+  than 15 minutes out, so the room showed "not yet open").
+- Production smoke (`DEMO_OTP=true`, `PAYMENT_PROVIDER=mock`,
+  HTTP + rendered-HTML structural checks — no live-browser visual
+  check was performed): **58/58 checks passed in memory mode and
+  58/58 against the Neon-backed server**. Booking → duplicate
+  `409 slot_taken`, mock payment → callback → `paid`, cancel →
+  `refunded`, reschedule onto a taken slot `409` with the original
+  intact, secretary queue Pars-only with a Sina check-in `403
+  tenant_access_denied`, visit room waiting → live → chat → ended
+  with a duration, admin billing with 3 clinics, SSE init frame,
+  OTP flood → `429` with `Retry-After`.
+- Neon (project `fancy-dream-32677208`, `aws-eu-central-1`):
+  seeded rows verified — 5 cities, 5 insurances, 8 specialties,
+  3 clinics, 14 doctors, 4 users, 3 plans, 3 subscriptions,
+  3 appointments, 1 profile, 2 prescriptions, 1 document. After
+  the DB-mode smoke: 5 appointments, 1 payment intent, 2 ledger
+  entries (`visit_fee` + `refund`, correct idempotency keys),
+  8 notifications, 1 visit room, 1 chat message, 1 OTP challenge.
+  A server restart rehydrated the smoke's bookings from Neon
+  (5 appointments, 2 ledger entries), and a clinic-settings change
+  made through the API was read back from Neon — write-through
+  verified in both directions.
+- `NEXT_PUBLIC_SITE_URL` falls back to the deployment's own
+  `VERCEL_URL` (then localhost); set it to the real production
+  domain in Vercel for canonical sitemap/robots URLs.
 
 ## Verification (Phase 7, measured)
 
@@ -479,7 +604,7 @@ Phase 1: scaffold + discovery ✓ · Phase 2: OTP auth + multi-tenancy +
 roles ✓ · Phase 3: Jalali booking engine ✓ · Phase 4: patient panel +
 medical record + live reminders ✓ · Phase 5: doctor/clinic panels ✓ ·
 Phase 6: payments + clinic subscriptions ✓ · Phase 7: telehealth
-visit room ✓ · Phase 8: hardening + launch.
+visit room ✓ · Phase 8: hardening + launch ✓.
 
 ## License
 

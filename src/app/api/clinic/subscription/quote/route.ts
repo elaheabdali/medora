@@ -13,10 +13,12 @@ import { quotePlanChange } from "@/server/payments-service";
  * subscription evaluation every read performs): confirming is the
  * POST on /api/clinic/subscription.
  */
-const bodySchema = z.object({
-  planId: z.string().min(1),
-  clinicId: z.string().optional(),
-});
+const bodySchema = z
+  .object({
+    planId: z.string().min(1),
+    clinicId: z.string().optional(),
+  })
+  .strict();
 
 export async function POST(req: Request) {
   const auth = await requireRoleUser("secretary");

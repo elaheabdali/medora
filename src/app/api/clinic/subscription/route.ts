@@ -1,6 +1,12 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { billingErrorResponse } from "@/server/billing-api";
+import {
+  checkRateLimit,
+  clientIp,
+  rateLimitedResponse,
+  RATE_LIMITS,
+} from "@/server/rate-limit";
 import { requireRoleUser, staffErrorResponse } from "@/server/staff-api";
 import {
   changeOrSubscribe,
@@ -47,15 +53,20 @@ export async function GET() {
   }
 }
 
-const postSchema = z.object({
-  planId: z.string().min(1),
-  locale: z.enum(["fa", "en"]).optional(),
-  clinicId: z.string().optional(),
-});
+const postSchema = z
+  .object({
+    planId: z.string().min(1),
+    locale: z.enum(["fa", "en"]).optional(),
+    clinicId: z.string().optional(),
+  })
+  .strict();
 
 export async function POST(req: Request) {
   const auth = await requireRoleUser("secretary");
   if ("response" in auth) return auth.response;
+  // Phase 8: per-IP limiter on subscription purchases/changes (money).
+  const limit = checkRateLimit("subscription", clientIp(req), RATE_LIMITS.subscription);
+  if (!limit.allowed) return rateLimitedResponse(limit.retryAfterSeconds);
   const parsed = postSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) {
     return NextResponse.json({ error: "invalid_input" }, { status: 400 });
@@ -90,10 +101,12 @@ export async function POST(req: Request) {
   }
 }
 
-const patchSchema = z.object({
-  autoRenew: z.boolean(),
-  clinicId: z.string().optional(),
-});
+const patchSchema = z
+  .object({
+    autoRenew: z.boolean(),
+    clinicId: z.string().optional(),
+  })
+  .strict();
 
 export async function PATCH(req: Request) {
   const auth = await requireRoleUser("secretary");

@@ -257,7 +257,7 @@ export function BookingCalendar({
       });
       const data = (await res.json().catch(() => null)) as { payUrl?: string; error?: string } | null;
       if (!res.ok || !data?.payUrl) throw new Error(data?.error ?? "generic");
-      window.location.href = data.payUrl;
+      window.location.assign(data.payUrl);
     } catch (err) {
       setError(errorMessage(err instanceof Error ? err.message : undefined));
       setPayBusy(false);

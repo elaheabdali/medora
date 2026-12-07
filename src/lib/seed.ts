@@ -441,6 +441,25 @@ export function cityName(id: string): LocalizedText {
 /* only perform the write.                                             */
 /* ------------------------------------------------------------------ */
 
+/**
+ * Phase 8: optional write-through hook (set by server/db-sync.ts when
+ * DATABASE_URL is configured). Called after every directory mutation
+ * so the durable store follows the in-memory one; undefined in tests
+ * and in memory-only mode, where it is a no-op. Pinned to `globalThis`
+ * (not a module-level `let`): the instrumentation layer and the
+ * route-handler layer can hold separate module instances of this file
+ * (the Phase 5 module-split bug class; see the note above).
+ */
+const directoryHookGlobal = globalThis as unknown as { __medoraDirectoryOnWrite?: () => void };
+
+export function setDirectoryOnWrite(fn: (() => void) | undefined): void {
+  directoryHookGlobal.__medoraDirectoryOnWrite = fn;
+}
+
+function directoryChanged(): void {
+  directoryHookGlobal.__medoraDirectoryOnWrite?.();
+}
+
 /** A doctor is bookable/discoverable unless explicitly deactivated. */
 export function isDoctorActive(doctor: Doctor): boolean {
   return doctor.active !== false;
@@ -451,12 +470,14 @@ export function updateDoctorSchedule(doctorId: string, weeklySchedule: DaySchedu
   const doctor = DOCTORS.find((d) => d.id === doctorId);
   if (!doctor) return undefined;
   doctor.weeklySchedule = weeklySchedule.map((d) => ({ ...d, slots: [...d.slots] }));
+  directoryChanged();
   return doctor;
 }
 
 /** Add a new doctor record to the directory (used by the clinic panel). */
 export function addDoctor(doctor: Doctor): Doctor {
   DOCTORS.push(doctor);
+  directoryChanged();
   return doctor;
 }
 
@@ -465,6 +486,7 @@ export function setDoctorActive(doctorId: string, active: boolean): Doctor | und
   const doctor = DOCTORS.find((d) => d.id === doctorId);
   if (!doctor) return undefined;
   doctor.active = active;
+  directoryChanged();
   return doctor;
 }
 
@@ -483,5 +505,6 @@ export function updateClinic(clinicId: string, patch: ClinicSettingsPatch): Clin
   if (patch.address) clinic.address = { ...patch.address };
   if (patch.phone) clinic.phone = patch.phone;
   if (patch.insurances) clinic.insurances = [...patch.insurances];
+  directoryChanged();
   return clinic;
 }

@@ -103,6 +103,13 @@ export function validateProfilePatch(patch: ProfilePatch, now: Date = new Date()
 export class PatientProfileStore {
   private profiles = new Map<string, PatientProfile>();
 
+  /** Phase 8 write-through hook (see lib/booking.ts). */
+  onWrite?: () => void;
+
+  private changed(): void {
+    this.onWrite?.();
+  }
+
   seed(profile: PatientProfile): void {
     if (!this.profiles.has(profile.patientId)) this.profiles.set(profile.patientId, { ...profile });
   }
@@ -120,6 +127,7 @@ export class PatientProfileStore {
     if (error) throw new PatientDomainError(error);
     const next: PatientProfile = { ...current, ...patch, patientId, fullName: patch.fullName ?? current.fullName };
     this.profiles.set(patientId, next);
+    this.changed();
     return { ...next, fullName: { ...next.fullName } };
   }
 }
@@ -179,6 +187,18 @@ let docCounter = 0;
 export class MedicalDocumentStore {
   private documents: MedicalDocument[] = [];
 
+  /** Phase 8 write-through hook (see lib/booking.ts). */
+  onWrite?: () => void;
+
+  private changed(): void {
+    this.onWrite?.();
+  }
+
+  /** Hydration path (Phase 8): load a row verbatim, exactly once per id. */
+  restore(document: MedicalDocument): void {
+    if (!this.documents.some((d) => d.id === document.id)) this.documents.push({ ...document });
+  }
+
   add(input: Omit<MedicalDocument, "id" | "uploadedAt"> & { uploadedAt?: number }): MedicalDocument {
     const error = validateDocument(input);
     if (error) throw new PatientDomainError(error);
@@ -191,6 +211,7 @@ export class MedicalDocumentStore {
       uploadedAt: input.uploadedAt ?? Date.now(),
     };
     this.documents.push(document);
+    this.changed();
     return document;
   }
 
@@ -216,6 +237,7 @@ export class MedicalDocumentStore {
     if (!document) throw new PatientDomainError("not_found");
     if (document.patientId !== patientId) throw new PatientDomainError("not_owner");
     this.documents = this.documents.filter((d) => d.id !== id);
+    this.changed();
   }
 }
 
@@ -249,12 +271,20 @@ export interface Prescription {
 export class RecordStore {
   private prescriptions: Prescription[] = [];
 
+  /** Phase 8 write-through hook (see lib/booking.ts). */
+  onWrite?: () => void;
+
+  private changed(): void {
+    this.onWrite?.();
+  }
+
   seed(prescription: Prescription): void {
     if (!this.prescriptions.some((p) => p.id === prescription.id)) this.prescriptions.push(prescription);
   }
 
   add(prescription: Prescription): void {
     this.prescriptions.push(prescription);
+    this.changed();
   }
 
   /** The prescription for one visit — only for the patient who owns it. */
@@ -318,6 +348,20 @@ export class NotificationStore {
   private notifications: PatientNotification[] = [];
   private listeners = new Map<string, Set<Listener>>();
 
+  /** Phase 8 write-through hook (see lib/booking.ts). */
+  onWrite?: () => void;
+
+  private changed(): void {
+    this.onWrite?.();
+  }
+
+  /** Hydration path (Phase 8): load a row verbatim, exactly once per id. */
+  restore(notification: PatientNotification): void {
+    if (!this.notifications.some((n) => n.id === notification.id)) {
+      this.notifications.push({ ...notification });
+    }
+  }
+
   add(input: Omit<PatientNotification, "id" | "read" | "createdAt"> & { createdAt?: number }): PatientNotification {
     notificationCounter += 1;
     const notification: PatientNotification = {
@@ -327,6 +371,7 @@ export class NotificationStore {
       createdAt: input.createdAt ?? Date.now(),
     };
     this.notifications.push(notification);
+    this.changed();
     // Persist first, then push: subscribers get a live hint, the stored
     // record is what a reconnect replays.
     for (const listener of this.listeners.get(notification.patientId) ?? []) {
@@ -368,6 +413,7 @@ export class NotificationStore {
         changed += 1;
       }
     }
+    if (changed > 0) this.changed();
     return changed;
   }
 

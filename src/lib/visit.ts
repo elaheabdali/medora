@@ -190,6 +190,28 @@ export class VisitRoomStore {
   private rooms = new Map<string, VisitRoom>();
   private listeners = new Map<string, Set<RoomListener>>();
 
+  /** Phase 8 write-through hook (see lib/booking.ts). */
+  onWrite?: () => void;
+
+  private changed(): void {
+    this.onWrite?.();
+  }
+
+  /**
+   * Hydration path (Phase 8): load a room verbatim (including its
+   * transcript), exactly once per appointment.
+   */
+  restore(room: VisitRoom): void {
+    if (!this.rooms.has(room.appointmentId)) {
+      this.rooms.set(room.appointmentId, { ...room, messages: room.messages.map((m) => ({ ...m })) });
+    }
+  }
+
+  /** All rooms (hydration/persistence read path). */
+  all(): VisitRoom[] {
+    return [...this.rooms.values()].map((r) => ({ ...r, messages: r.messages.map((m) => ({ ...m })) }));
+  }
+
   /** The room for an appointment, created lazily in `scheduled`. */
   ensure(appointmentId: string): VisitRoom {
     let room = this.rooms.get(appointmentId);
@@ -257,6 +279,7 @@ export class VisitRoomStore {
       room.status = "waiting";
     }
     this.emitRoom(room);
+    this.changed();
     return { room, wentLive };
   }
 
@@ -275,6 +298,7 @@ export class VisitRoomStore {
     if (!room.patientPresent && !room.doctorPresent) room.status = "scheduled";
     else if (room.status === "live") room.status = "waiting";
     this.emitRoom(room);
+    this.changed();
     return room;
   }
 
@@ -294,6 +318,7 @@ export class VisitRoomStore {
     room.status = "ended";
     room.endedAt = now.getTime();
     this.emitRoom(room);
+    this.changed();
     return room;
   }
 
@@ -320,6 +345,7 @@ export class VisitRoomStore {
     };
     room.messages.push(message);
     this.emit(room, { type: "message", message, room: toRoomView(room) });
+    this.changed();
     return message;
   }
 

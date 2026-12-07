@@ -23,7 +23,7 @@ export async function GET() {
   });
 }
 
-const readSchema = z.object({ id: z.string().min(1).optional() });
+const readSchema = z.object({ id: z.string().min(1).max(128).optional() }).strict();
 
 export async function POST(req: Request) {
   const auth = await requirePatient();

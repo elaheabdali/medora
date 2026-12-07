@@ -1,0 +1,314 @@
+// Medora — Prisma schema (Phase 8)
+//
+// Models every entity behind the in-memory stores (src/lib/*). Design
+// notes (mirrors the proven Qestino Phase 7a pattern):
+//  - Money columns are BigInt: Prisma Int is signed 32-bit (~2.1B),
+//    which Toman amounts and aggregate ledger entries can approach;
+//    BigInt is exact, and the adapter converts BigInt <-> number at
+//    the boundary (JS numbers are exact for integers up to 2^53, far
+//    beyond any Toman amount this demo will ever hold).
+//  - Domain timestamps are epoch milliseconds (number) in the domain
+//    types, so timestamp columns are BigInt (epoch ms) — the same
+//    value the in-memory stores hold, no conversion drift. The one
+//    exception is subscription periods, which the domain keeps as ISO
+//    strings (periodStart/periodEnd) — stored as String here.
+//  - Nested payloads (doctor weekly schedule, subscription plan-change
+//    quote, prescription items) are Json columns: always read and
+//    written as a whole with their parent row, never queried by inner
+//    fields.
+//  - Enums are plain strings so the DB values match the domain string
+//    unions character-for-character (no mapping layer to drift).
+//  - The no-overlap invariant (one booked/checked-in appointment per
+//    doctor+slot) is enforced in code by the booking engine AND by a
+//    partial unique index in the migration (see
+//    prisma/migrations/0001_init/migration.sql): a plain unique index
+//    would wrongly block re-booking a slot freed by cancellation.
+//  - The ledger is append-only by convention (no update/delete API
+//    ever touches it) and idempotencyKey is unique, so a retried write
+//    is a no-op at the DB level exactly as in memory.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model City {
+  id     String @id
+  nameFa String
+  nameEn String
+
+  @@map("cities")
+}
+
+model Insurance {
+  id     String @id
+  nameFa String
+  nameEn String
+
+  @@map("insurances")
+}
+
+model Specialty {
+  id     String @id
+  nameFa String
+  nameEn String
+  icon   String
+  doctors Doctor[]
+
+  @@map("specialties")
+}
+
+model Clinic {
+  id          String   @id
+  nameFa      String
+  nameEn      String
+  cityId      String
+  cityFa      String
+  cityEn      String
+  addressFa   String
+  addressEn   String
+  phone       String
+  rating      Float
+  insurances  String[]
+  doctors     Doctor[]
+  users       User[]
+  appointments Appointment[]
+  subscriptions ClinicSubscription[]
+
+  @@map("clinics")
+}
+
+model Doctor {
+  id              String   @id
+  nameFa          String
+  nameEn          String
+  specialtyId     String
+  specialty       Specialty @relation(fields: [specialtyId], references: [id])
+  clinicId        String
+  clinic          Clinic    @relation(fields: [clinicId], references: [id])
+  cityId          String
+  cityFa          String
+  cityEn          String
+  insurances      String[]
+  visitTypes      String[]
+  rating          Float
+  reviewsCount    Int
+  feeToman        BigInt // integer Toman
+  experienceYears Int
+  bioFa           String
+  bioEn           String
+  photoUrl        String?
+  active          Boolean  @default(true)
+  weeklySchedule  Json // DaySchedule[]
+  bookedSeed      Int      @default(0)
+  appointments    Appointment[]
+
+  @@index([clinicId])
+  @@index([specialtyId])
+  @@map("doctors")
+}
+
+model User {
+  id        String  @id
+  phone     String  @unique
+  role      String // patient | doctor | secretary | admin
+  nameFa    String
+  nameEn    String
+  clinicId  String?
+  clinic    Clinic? @relation(fields: [clinicId], references: [id])
+  doctorId  String?
+
+  @@map("users")
+}
+
+model OtpChallenge {
+  phone     String @id
+  codeHash  String
+  expiresAt BigInt // epoch ms
+  attempts  Int
+
+  @@map("otp_challenges")
+}
+
+model Appointment {
+  id            String  @id
+  patientId     String
+  doctorId      String
+  doctor        Doctor  @relation(fields: [doctorId], references: [id])
+  clinicId      String
+  clinic        Clinic  @relation(fields: [clinicId], references: [id])
+  dateKey       String // "YYYY-MM-DD"
+  time          String // "HH:MM"
+  visitType     String // in-person | online
+  status        String // booked | checked_in | cancelled | completed
+  feeToman      BigInt // integer Toman, snapshotted at booking
+  paymentStatus String // unpaid | pending | paid | failed | refunded
+  createdAt     BigInt // epoch ms
+  updatedAt     BigInt // epoch ms
+
+  @@index([patientId])
+  @@index([doctorId, dateKey])
+  @@index([clinicId, dateKey])
+  @@map("appointments")
+}
+
+model PaymentIntent {
+  id             String  @id
+  authority      String? @unique // null until the provider accepts the request
+  payUrl         String?
+  provider       String
+  purpose        String // visit_fee | subscription
+  refId          String // visit_fee -> appointment id; subscription -> clinic id
+  clinicId       String
+  payerUserId    String
+  amount         BigInt // integer Toman, server-derived
+  locale         String
+  planId         String?
+  quote          Json? // CapturedQuote (pro-rated plan change)
+  status         String // initiated | verified | failed
+  gatewayRefId   String?
+  createdAt      BigInt // epoch ms
+  updatedAt      BigInt // epoch ms
+
+  @@index([payerUserId])
+  @@index([refId])
+  @@map("payment_intents")
+}
+
+model LedgerEntry {
+  id             String @id
+  kind           String // visit_fee | subscription | refund
+  clinicId       String
+  refId          String
+  patientId      String?
+  amount         BigInt // integer Toman, always positive
+  status         String // succeeded | refunded
+  authority      String?
+  gatewayRef     String?
+  memo           String?
+  idempotencyKey String @unique
+  createdAt      BigInt // epoch ms
+
+  @@index([clinicId])
+  @@index([refId])
+  @@map("ledger_entries")
+}
+
+model SubscriptionPlan {
+  id         String  @id
+  nameFa     String
+  nameEn     String
+  priceToman BigInt // integer Toman / month
+  doctorCap  Int? // null = unlimited
+  active     Boolean @default(true)
+
+  @@map("subscription_plans")
+}
+
+model ClinicSubscription {
+  id            String @id
+  clinicId      String @unique
+  clinic        Clinic @relation(fields: [clinicId], references: [id])
+  planId        String
+  status        String // active | past_due | expired | cancelled
+  periodStart   String // ISO timestamp; period is [periodStart, periodEnd)
+  periodEnd     String // ISO timestamp
+  autoRenew     Boolean
+  lastPricePaid BigInt // integer Toman
+  lastIntentId  String?
+
+  @@map("clinic_subscriptions")
+}
+
+model PatientProfile {
+  patientId    String  @id
+  fullNameFa   String
+  fullNameEn   String
+  nationalCode String?
+  birthDate    String?
+  gender       String?
+  bloodType    String?
+  allergies    String?
+  medicalNotes String?
+
+  @@map("patient_profiles")
+}
+
+model MedicalDocument {
+  id            String  @id
+  patientId     String
+  kind          String // lab | imaging | other
+  name          String
+  mime          String
+  size          Int
+  dataUrl       String // base64 data URL (demo storage; <= 2 MB)
+  appointmentId String?
+  uploadedAt    BigInt // epoch ms
+
+  @@index([patientId])
+  @@index([appointmentId])
+  @@map("medical_documents")
+}
+
+model Prescription {
+  id            String @id
+  appointmentId String
+  patientId     String
+  doctorId      String
+  clinicId      String
+  items         Json // PrescriptionItem[]
+  notesFa       String
+  notesEn       String
+  issuedAt      BigInt // epoch ms
+
+  @@index([patientId])
+  @@index([appointmentId])
+  @@map("prescriptions")
+}
+
+model Notification {
+  id            String  @id
+  patientId     String
+  type          String
+  appointmentId String?
+  titleFa       String
+  titleEn       String
+  bodyFa        String
+  bodyEn        String
+  read          Boolean @default(false)
+  createdAt     BigInt // epoch ms
+
+  @@index([patientId, createdAt])
+  @@map("notifications")
+}
+
+model VisitRoom {
+  appointmentId   String  @id
+  status          String // scheduled | waiting | live | ended
+  patientPresent  Boolean @default(false)
+  doctorPresent   Boolean @default(false)
+  patientJoinedAt BigInt?
+  doctorJoinedAt  BigInt?
+  liveAt          BigInt?
+  endedAt         BigInt?
+  messages        ChatMessage[]
+
+  @@map("visit_rooms")
+}
+
+model ChatMessage {
+  id            String    @id
+  appointmentId String
+  room          VisitRoom @relation(fields: [appointmentId], references: [appointmentId])
+  senderId      String
+  senderRole    String // patient | doctor
+  text          String
+  createdAt     BigInt // epoch ms
+
+  @@index([appointmentId, createdAt])
+  @@map("chat_messages")
+}

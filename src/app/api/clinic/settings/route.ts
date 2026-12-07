@@ -38,15 +38,17 @@ export async function GET() {
   }
 }
 
-const localized = z.object({ fa: z.string(), en: z.string() });
+const localized = z.object({ fa: z.string().min(1).max(200), en: z.string().min(1).max(200) }).strict();
 
-const patchSchema = z.object({
-  clinicId: z.string().optional(),
-  name: localized.optional(),
-  address: localized.optional(),
-  phone: z.string().optional(),
-  insurances: z.array(z.string()).optional(),
-});
+const patchSchema = z
+  .object({
+    clinicId: z.string().optional(),
+    name: localized.optional(),
+    address: localized.optional(),
+    phone: z.string().max(20).optional(),
+    insurances: z.array(z.string()).max(10).optional(),
+  })
+  .strict();
 
 export async function PATCH(req: Request) {
   const auth = await requireRoleUser("secretary");

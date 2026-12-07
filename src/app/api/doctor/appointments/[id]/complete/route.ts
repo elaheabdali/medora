@@ -14,25 +14,30 @@ import { presentStaffAppointment, requireRoleUser, staffErrorResponse } from "@/
  * appointment is 403 (not_owner / tenant_access_denied).
  */
 
-const localized = z.object({ fa: z.string(), en: z.string() });
+const localized = z.object({ fa: z.string().min(1).max(200), en: z.string().min(1).max(200) }).strict();
 
-const bodySchema = z.object({
-  prescription: z
-    .object({
-      items: z
-        .array(
-          z.object({
-            name: localized,
-            dosage: z.string(),
-            instructions: localized,
-          }),
-        )
-        .min(1)
-        .max(20),
-      notes: localized,
-    })
-    .optional(),
-});
+const bodySchema = z
+  .object({
+    prescription: z
+      .object({
+        items: z
+          .array(
+            z
+              .object({
+                name: localized,
+                dosage: z.string().min(1).max(100),
+                instructions: localized,
+              })
+              .strict(),
+          )
+          .min(1)
+          .max(20),
+        notes: localized,
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireRoleUser("doctor");

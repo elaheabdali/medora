@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { appointmentStore } from "@/lib/booking";
-import { documentStore, toDocumentMeta } from "@/lib/patient";
+import { documentStore, MAX_DOCUMENT_BYTES, toDocumentMeta } from "@/lib/patient";
 import { ensurePatientSeed } from "@/lib/patient-seed";
 import { requirePatient } from "@/server/booking-api";
 import { patientErrorResponse } from "@/server/patient-api";
@@ -24,14 +24,19 @@ export async function GET() {
   return NextResponse.json({ documents });
 }
 
-const uploadSchema = z.object({
-  kind: z.enum(["lab", "imaging", "other"]),
-  name: z.string().min(1).max(200),
-  mime: z.string().min(1).max(100),
-  size: z.number().int().min(1),
-  dataUrl: z.string().min(1),
-  appointmentId: z.string().min(1).optional(),
-});
+const uploadSchema = z
+  .object({
+    kind: z.enum(["lab", "imaging", "other"]),
+    name: z.string().min(1).max(200),
+    mime: z.string().min(1).max(100),
+    // Phase 8: the store's 2 MB cap is now also enforced at the schema
+    // boundary (before, an unbounded integer reached the store).
+    size: z.number().int().min(1).max(MAX_DOCUMENT_BYTES),
+    // A 2 MB payload is ~2.8M base64 chars; cap the string itself too.
+    dataUrl: z.string().min(1).max(4_000_000),
+    appointmentId: z.string().min(1).max(128).optional(),
+  })
+  .strict();
 
 export async function POST(req: Request) {
   const auth = await requirePatient();

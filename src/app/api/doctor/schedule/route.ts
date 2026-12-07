@@ -26,17 +26,23 @@ export async function GET() {
   }
 }
 
-const daySchema = z.object({
-  weekday: z.number().int().min(0).max(6),
-  start: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable(),
-  end: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable(),
-  slotMinutes: z.number().int(),
-});
+const daySchema = z
+  .object({
+    weekday: z.number().int().min(0).max(6),
+    start: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable(),
+    end: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable(),
+    // Phase 8: the store already rejects slot lengths outside the
+    // 10–120 min choices; enforce the same bound at the schema edge.
+    slotMinutes: z.number().int().min(10).max(120),
+  })
+  .strict();
 
-const putSchema = z.object({
-  doctorId: z.string().optional(),
-  days: z.array(daySchema).length(7),
-});
+const putSchema = z
+  .object({
+    doctorId: z.string().optional(),
+    days: z.array(daySchema).length(7),
+  })
+  .strict();
 
 export async function PUT(req: Request) {
   const auth = await requireRoleUser("doctor");

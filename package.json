@@ -1,6 +1,7 @@
 {
   "dependencies": {
     "@hookform/resolvers": "^5.2.2",
+    "@prisma/client": "^6.18.0",
     "@tanstack/react-query": "^5.90.11",
     "jalaali-js": "^1.2.8",
     "lucide-react": "^0.555.0",
@@ -15,13 +16,16 @@
     "zustand": "^5.0.8"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.1",
     "@tailwindcss/postcss": "^4.1.17",
     "@types/node": "^24.10.1",
     "@types/react": "^19.2.7",
     "@types/react-dom": "^19.2.3",
     "eslint": "^9.39.1",
     "eslint-config-next": "^16.0.5",
+    "prisma": "^6.18.0",
     "tailwindcss": "^4.1.17",
+    "tsx": "^4.23.15",
     "typescript": "^5.9.3",
     "vitest": "4.0.14"
   },
@@ -34,7 +38,11 @@
     "start": "next start",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "db:seed": "tsx prisma/seed.ts",
+    "db:migrate": "prisma migrate deploy",
+    "postinstall": "prisma generate",
+    "test:e2e": "playwright test"
   },
   "version": "0.1.0"
 }

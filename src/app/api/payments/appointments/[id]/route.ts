@@ -3,6 +3,12 @@ import { z } from "zod";
 import { billingErrorResponse } from "@/server/billing-api";
 import { requirePatient } from "@/server/booking-api";
 import { initiateVisitPayment } from "@/server/payments-service";
+import {
+  checkRateLimit,
+  clientIp,
+  rateLimitedResponse,
+  RATE_LIMITS,
+} from "@/server/rate-limit";
 
 /**
  * POST /api/payments/appointments/:id
@@ -12,13 +18,18 @@ import { initiateVisitPayment } from "@/server/payments-service";
  * Returns the gateway pay URL (the in-app mock gateway page in demo
  * mode, the Zarinpal sandbox page when configured).
  */
-const bodySchema = z.object({
-  locale: z.enum(["fa", "en"]).optional(),
-});
+const bodySchema = z
+  .object({
+    locale: z.enum(["fa", "en"]).optional(),
+  })
+  .strict();
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requirePatient();
   if ("response" in auth) return auth.response;
+  // Phase 8: per-IP limiter on payment initiation.
+  const limit = checkRateLimit("payment-start", clientIp(req), RATE_LIMITS.paymentStart);
+  if (!limit.allowed) return rateLimitedResponse(limit.retryAfterSeconds);
   const parsed = bodySchema.safeParse(await req.json().catch(() => ({})));
   if (!parsed.success) {
     return NextResponse.json({ error: "invalid_input" }, { status: 400 });

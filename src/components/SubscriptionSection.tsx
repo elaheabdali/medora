@@ -116,10 +116,13 @@ export function SubscriptionSection() {
     };
   }, [t]);
 
-  useEffect(() => {
-    if (paymentFlag === "success") setNotice(t("subPaymentSuccess"));
-    if (paymentFlag === "failed") setError(t("subPaymentFailed"));
-  }, [paymentFlag, t]);
+  // Gateway return flag (?payment=success|failed) is derived during
+  // render, never copied into state inside an effect: the callback has
+  // already settled server-side; this only drives the banner.
+  const shownNotice = notice ?? (paymentFlag === "success" ? t("subPaymentSuccess") : null);
+  const shownError = error ?? (paymentFlag === "failed" ? t("subPaymentFailed") : null);
+
+  const sub = overview?.subscription;
 
   async function changePlan(quote: QuoteView) {
     setError(null);
@@ -136,7 +139,7 @@ export function SubscriptionSection() {
         | null;
       if (!res.ok) throw new Error(data?.error ?? "generic");
       if (data?.payUrl) {
-        window.location.href = data.payUrl;
+        window.location.assign(data.payUrl);
         return;
       }
       if (data?.applied) {
@@ -168,7 +171,6 @@ export function SubscriptionSection() {
     }
   }
 
-  const sub = overview?.subscription;
   const periodEndDate = sub ? parseDateKey(sub.periodEnd.slice(0, 10)) : undefined;
 
   return (
@@ -178,8 +180,8 @@ export function SubscriptionSection() {
         {t("subTitle")}
       </h2>
 
-      {notice && <p className="mt-3 rounded-xl bg-primary-muted px-3 py-2 text-sm font-bold text-primary">{notice}</p>}
-      {error && <p className="mt-3 text-sm text-red-600 dark:text-red-400">{error}</p>}
+      {shownNotice && <p className="mt-3 rounded-xl bg-primary-muted px-3 py-2 text-sm font-bold text-primary">{shownNotice}</p>}
+      {shownError && <p className="mt-3 text-sm text-red-600 dark:text-red-400">{shownError}</p>}
 
       {overview === null ? (
         <p className="mt-2 text-sm text-muted">{t("loading")}</p>

@@ -101,6 +101,18 @@ let intentCounter = 0;
 export class PaymentIntentStore {
   private intents: PaymentIntent[] = [];
 
+  /** Phase 8 write-through hook (see lib/booking.ts). */
+  onWrite?: () => void;
+
+  private changed(): void {
+    this.onWrite?.();
+  }
+
+  /** Hydration path (Phase 8): load a row verbatim, exactly once per id. */
+  restore(intent: PaymentIntent): void {
+    if (!this.intents.some((i) => i.id === intent.id)) this.intents.push({ ...intent });
+  }
+
   create(input: Omit<PaymentIntent, "id" | "authority" | "status" | "createdAt" | "updatedAt">, now: Date = new Date()): PaymentIntent {
     intentCounter += 1;
     const intent: PaymentIntent = {
@@ -112,6 +124,7 @@ export class PaymentIntentStore {
       updatedAt: now.getTime(),
     };
     this.intents.push(intent);
+    this.changed();
     return intent;
   }
 
@@ -132,6 +145,7 @@ export class PaymentIntentStore {
   /** All mutations flow through here so updatedAt is never forgotten. */
   update(intent: PaymentIntent, patch: Partial<PaymentIntent>, now: Date = new Date()): PaymentIntent {
     Object.assign(intent, patch, { updatedAt: now.getTime() });
+    this.changed();
     return intent;
   }
 
@@ -177,6 +191,18 @@ let ledgerCounter = 0;
 export class PaymentLedger {
   private entries: LedgerEntry[] = [];
 
+  /** Phase 8 write-through hook (see lib/booking.ts). */
+  onWrite?: () => void;
+
+  private changed(): void {
+    this.onWrite?.();
+  }
+
+  /** Hydration path (Phase 8): load a row verbatim, exactly once per id. */
+  restore(entry: LedgerEntry): void {
+    if (!this.entries.some((e) => e.id === entry.id)) this.entries.push({ ...entry });
+  }
+
   /**
    * Append one entry. A second append with the same idempotency key
    * returns the existing entry with `created: false` and writes
@@ -192,6 +218,7 @@ export class PaymentLedger {
       createdAt: input.createdAt ?? Date.now(),
     };
     this.entries.push(entry);
+    this.changed();
     return { entry, created: true };
   }
 

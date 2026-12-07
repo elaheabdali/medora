@@ -40,12 +40,14 @@ export async function GET() {
   return NextResponse.json({ appointments: mine.map(present) });
 }
 
-const createSchema = z.object({
-  doctorId: z.string().min(1),
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  time: z.string().regex(/^\d{2}:\d{2}$/),
-  visitType: z.enum(["in-person", "online"]),
-});
+const createSchema = z
+  .object({
+    doctorId: z.string().min(1).max(128),
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    time: z.string().regex(/^\d{2}:\d{2}$/),
+    visitType: z.enum(["in-person", "online"]),
+  })
+  .strict();
 
 export async function POST(req: Request) {
   const auth = await requirePatient();
