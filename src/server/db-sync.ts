@@ -77,6 +77,29 @@ export async function flushDbWrites(): Promise<void> {
   await Promise.all([...queues.values()]);
 }
 
+/**
+ * Read-through for a payment intent by gateway authority.
+ *
+ * The in-memory intent store is a per-process cache: an instance that
+ * hydrated before an intent was minted never sees it, so a pay page,
+ * mock decision or callback served by a different serverless instance
+ * than the one that created the intent would report the authority as
+ * unknown. Neon is the durable record — on a cache miss, fetch the
+ * row, restore it into the cache, and return it. Returns undefined
+ * when no database is configured or no intent carries the authority.
+ */
+export async function findIntentByAuthority(authority: string): Promise<PaymentIntent | undefined> {
+  const cached = paymentIntentStore.getByAuthority(authority);
+  if (cached) return cached;
+  const prisma = getPrisma();
+  if (!prisma) return undefined;
+  const row = await prisma.paymentIntent.findUnique({ where: { authority } });
+  if (!row) return undefined;
+  const intent = toIntent(row);
+  paymentIntentStore.restore(intent);
+  return intent;
+}
+
 /* ------------------------------------------------------------------ */
 /* Row -> domain mapping (BigInt money <-> number at the boundary)     */
 /* ------------------------------------------------------------------ */
@@ -194,6 +217,7 @@ function toIntent(row: {
   quote: unknown;
   status: string;
   gatewayRefId: string | null;
+  mockOutcome: string | null;
   createdAt: bigint;
   updatedAt: bigint;
 }): PaymentIntent {
@@ -212,6 +236,7 @@ function toIntent(row: {
     quote: (row.quote as PaymentIntent["quote"]) ?? undefined,
     status: row.status as PaymentIntent["status"],
     gatewayRefId: row.gatewayRefId ?? undefined,
+    mockOutcome: (row.mockOutcome as PaymentIntent["mockOutcome"]) ?? undefined,
     createdAt: Number(row.createdAt),
     updatedAt: Number(row.updatedAt),
   };
@@ -419,6 +444,7 @@ function persistIntents(): void {
           quote: (intent.quote as unknown as object) ?? null,
           status: intent.status,
           gatewayRefId: intent.gatewayRefId ?? null,
+          mockOutcome: intent.mockOutcome ?? null,
           updatedAt: BigInt(intent.updatedAt),
         },
         create: {
@@ -436,6 +462,7 @@ function persistIntents(): void {
           quote: (intent.quote as unknown as object) ?? null,
           status: intent.status,
           gatewayRefId: intent.gatewayRefId ?? null,
+          mockOutcome: intent.mockOutcome ?? null,
           createdAt: BigInt(intent.createdAt),
           updatedAt: BigInt(intent.updatedAt),
         },

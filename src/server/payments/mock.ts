@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { paymentIntentStore } from "@/lib/payments";
 import {
   PaymentError,
   type PaymentProvider,
@@ -40,28 +41,51 @@ export class MockProvider implements PaymentProvider {
     return { authority, payUrl: `/${locale}/pay/${authority}` };
   }
 
-  /** Record the payer's explicit choice on the simulated gateway page. */
+  /**
+   * Record the payer's explicit choice on the simulated gateway page.
+   *
+   * The in-memory maps are per-instance, but the authority may be
+   * decided and verified on different serverless instances — so the
+   * decision is also written onto the payment intent itself, which is
+   * the durable record (persisted to Neon with the intent). An
+   * authority unknown to both the maps and the intent store is still
+   * rejected: the intent is the allow-list.
+   */
   setOutcome(authority: string, outcome: "success" | "fail"): void {
-    if (!this.amounts.has(authority)) {
+    const intent = paymentIntentStore.getByAuthority(authority);
+    if (!this.amounts.has(authority) && !intent) {
       throw new PaymentError("unknown_authority", `Unknown mock authority: ${authority}`);
     }
     this.outcomes.set(authority, outcome);
+    if (intent && intent.mockOutcome !== outcome) {
+      paymentIntentStore.update(intent, { mockOutcome: outcome });
+    }
   }
 
-  /** The amount recorded for an authority at request time (the pay page's truth). */
+  /**
+   * The amount recorded for an authority at request time (the pay
+   * page's truth). Falls back to the durable intent when this
+   * instance never saw requestPayment — the intent carries the same
+   * server-derived amount the gateway recorded.
+   */
   amountFor(authority: string): number | undefined {
-    return this.amounts.get(authority);
+    return this.amounts.get(authority) ?? paymentIntentStore.getByAuthority(authority)?.amount;
   }
 
   async verifyPayment(input: { authority: string; amount: number }): Promise<VerifyPaymentResult> {
-    const expected = this.amounts.get(input.authority);
+    // Durable fallbacks: this instance may never have seen
+    // requestPayment / setOutcome for the authority — the payment
+    // intent (hydrated from Neon) is the record of both.
+    const intent = paymentIntentStore.getByAuthority(input.authority);
+    const expected = this.amounts.get(input.authority) ?? intent?.amount;
     if (expected === undefined) {
       throw new PaymentError("unknown_authority", `Unknown mock authority: ${input.authority}`);
     }
     if (expected !== input.amount) {
       throw new PaymentError("amount_mismatch", `Mock amount mismatch for ${input.authority}`);
     }
-    if (this.outcomes.get(input.authority) !== "success") {
+    const outcome = this.outcomes.get(input.authority) ?? intent?.mockOutcome;
+    if (outcome !== "success") {
       throw new PaymentError("payment_not_completed", `Mock payment was not completed successfully: ${input.authority}`);
     }
     return { refId: `mock-ref-${input.authority.slice(5, 13)}`, status: "verified" };

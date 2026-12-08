@@ -92,6 +92,14 @@ export interface PaymentIntent {
   quote?: CapturedQuote;
   status: PaymentIntentStatus;
   gatewayRefId?: string;
+  /**
+   * Mock provider only: the payer's explicit choice on the simulated
+   * gateway page ("success" | "fail"). It is part of the payment
+   * record — persisted to Neon with the intent — so any serverless
+   * instance can verify the payment even though the mock provider's
+   * in-memory maps live on only one instance.
+   */
+  mockOutcome?: "success" | "fail";
   createdAt: number;
   updatedAt: number;
 }

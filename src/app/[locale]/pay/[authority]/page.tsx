@@ -3,9 +3,9 @@ import { getTranslations, setRequestLocale } from "next-intl/server";
 import { MockPayActions } from "@/components/MockPayActions";
 import { Card } from "@/components/ui/Card";
 import { appointmentStore } from "@/lib/booking";
-import { paymentIntentStore } from "@/lib/payments";
 import { getClinic, getDoctor } from "@/lib/seed";
 import { getPlan } from "@/lib/subscriptions";
+import { findIntentByAuthority } from "@/server/db-sync";
 
 /**
  * The mock gateway's hosted payment page (Phase 6).
@@ -26,7 +26,11 @@ export default async function MockPayPage({
   const t = await getTranslations("Billing");
   const loc = locale as "fa" | "en";
 
-  const intent = paymentIntentStore.getByAuthority(authority);
+  // Read-through: this page may be served by a different serverless
+  // instance than the one that minted the authority — resolve it from
+  // Neon when the in-memory cache misses instead of reporting it
+  // as unknown.
+  const intent = await findIntentByAuthority(authority);
   const known = intent && intent.provider === "mock";
 
   let description = "";

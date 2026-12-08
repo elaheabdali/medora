@@ -24,6 +24,7 @@ import {
 } from "@/lib/subscriptions";
 import type { User } from "@/lib/users";
 import { getPaymentProvider, PaymentError } from "./payments";
+import { findIntentByAuthority, flushDbWrites } from "./db-sync";
 
 /**
  * Payment service (Phase 6) — every money movement goes through here;
@@ -108,6 +109,12 @@ async function requestGateway(intent: PaymentIntent, origin: string, description
       metadata: { locale: intent.locale, intentId: intent.id },
     });
     paymentIntentStore.update(intent, { authority: result.authority, payUrl: result.payUrl });
+    // The pay URL is handed to the payer as soon as this returns, so
+    // the intent row must already be durable in Neon: a pay page
+    // served by a different serverless instance resolves the
+    // authority from the database, and a fire-and-forget write that
+    // has not landed yet would read as "unknown authority" there.
+    await flushDbWrites();
     return result.payUrl;
   } catch (cause) {
     paymentIntentStore.update(intent, { status: "failed" });
@@ -129,7 +136,9 @@ export async function handleGatewayCallback(
   statusParam: string,
   amountParam: number | null,
 ): Promise<CallbackOutcome> {
-  const intent = paymentIntentStore.getByAuthority(authority);
+  // Read-through: the callback may land on a different serverless
+  // instance than the one that minted the authority.
+  const intent = await findIntentByAuthority(authority);
   if (!intent) throw new BillingError("unknown_authority", `No payment intent for authority ${authority}`);
 
   // Replay of a settled callback: return the stored outcome, settle

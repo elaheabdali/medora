@@ -5,6 +5,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "@/i18n/navigation";
+import { isPayableAppointment } from "@/lib/booking";
 import { dateKeyOf, formatDate, formatTime, formatWeekday, parseDateKey } from "@/lib/dates";
 import { Badge, Card } from "./ui/Card";
 import { Button, ButtonLink } from "./ui/Button";
@@ -294,9 +295,7 @@ export function MyAppointments() {
             const day = parseDateKey(a.date);
             const past = isPast(a);
             const actionable = a.status === "booked" && !past;
-            const payable =
-              (a.status === "booked" || a.status === "checked_in") &&
-              (a.paymentStatus === "unpaid" || a.paymentStatus === "failed");
+            const payable = isPayableAppointment(a);
             // Phase 7: online visits get a room entry point while the
             // appointment is live (booked/checked_in). The room page
             // itself shows the not-yet state before the join window.

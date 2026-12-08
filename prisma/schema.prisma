@@ -171,6 +171,7 @@ model PaymentIntent {
   quote          Json? // CapturedQuote (pro-rated plan change)
   status         String // initiated | verified | failed
   gatewayRefId   String?
+  mockOutcome    String? // mock provider only: "success" | "fail" — the payer's decision on the simulated gateway page
   createdAt      BigInt // epoch ms
   updatedAt      BigInt // epoch ms
 

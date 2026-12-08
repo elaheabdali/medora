@@ -98,6 +98,24 @@ export interface Appointment {
   updatedAt: number;
 }
 
+/**
+ * Whether the patient can (re)open a payment trip for this
+ * appointment. "pending" means a trip was already started — starting
+ * payment again reuses the same open intent (and its pay link) instead
+ * of minting a second trip, so a payer whose gateway page failed to
+ * load, or who navigated away mid-payment, always has a way back to
+ * the pay link. Without this a "pending" appointment showed no pay
+ * button at all and its fee could never be paid.
+ */
+export function isPayableAppointment(appointment: Pick<Appointment, "status" | "paymentStatus">): boolean {
+  return (
+    (appointment.status === "booked" || appointment.status === "checked_in") &&
+    (appointment.paymentStatus === "unpaid" ||
+      appointment.paymentStatus === "failed" ||
+      appointment.paymentStatus === "pending")
+  );
+}
+
 /** Public shape returned by the API (doctor/clinic names resolved by UI). */
 export interface DaySlot {
   time: string;

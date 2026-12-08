@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { paymentIntentStore } from "@/lib/payments";
 import { billingErrorResponse } from "@/server/billing-api";
+import { findIntentByAuthority, flushDbWrites } from "@/server/db-sync";
 import { getPaymentProvider, MockProvider } from "@/server/payments";
 import {
   checkRateLimit,
@@ -41,14 +41,20 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "invalid_input" }, { status: 400 });
   }
   try {
-    provider.setOutcome(parsed.data.authority, parsed.data.outcome);
-    const intent = paymentIntentStore.getByAuthority(parsed.data.authority);
-    const amount = provider.amountFor(parsed.data.authority);
-    if (!intent || amount === undefined) {
+    // Read-through: the decision may land on a different serverless
+    // instance than the one that minted the authority.
+    const intent = await findIntentByAuthority(parsed.data.authority);
+    if (!intent) {
       return NextResponse.json({ error: "unknown_authority" }, { status: 404 });
     }
+    provider.setOutcome(parsed.data.authority, parsed.data.outcome);
+    // The decision is recorded on the intent (durable) by setOutcome;
+    // await the write-through so the callback — possibly on yet
+    // another instance — can verify it. The amount comes from the
+    // intent, not the provider's per-instance map.
+    await flushDbWrites();
     const status = parsed.data.outcome === "success" ? "OK" : "NOK";
-    const callbackUrl = `/api/payments/callback?Authority=${encodeURIComponent(parsed.data.authority)}&Status=${status}&Amount=${amount}`;
+    const callbackUrl = `/api/payments/callback?Authority=${encodeURIComponent(parsed.data.authority)}&Status=${status}&Amount=${intent.amount}`;
     return NextResponse.json({ callbackUrl });
   } catch (error) {
     const response = billingErrorResponse(error);
