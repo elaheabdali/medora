@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { aiSummaryStore } from "@/lib/ai";
 import { appointmentStore } from "@/lib/booking";
 import { documentStore, recordStore, toDocumentMeta } from "@/lib/patient";
 import { ensurePatientSeed } from "@/lib/patient-seed";
@@ -30,6 +31,8 @@ export async function GET() {
     .map((a) => {
       const doctor = getDoctor(a.doctorId);
       const prescription = recordStore.forAppointment(auth.user.id, a.id);
+      // Phase 9: the AI visit summary lives next to the prescription.
+      const aiSummary = aiSummaryStore.forAppointment(auth.user.id, a.id);
       return {
         appointment: {
           id: a.id,
@@ -44,6 +47,7 @@ export async function GET() {
           clinicName: doctor ? getClinic(doctor.clinicId).name : { fa: "", en: "" },
         },
         prescription: prescription ?? null,
+        aiSummary: aiSummary ? { content: aiSummary.content, provider: aiSummary.provider } : null,
         documents: documentStore.listForAppointment(auth.user.id, a.id).map(toDocumentMeta),
       };
     });

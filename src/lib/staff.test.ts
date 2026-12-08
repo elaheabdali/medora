@@ -10,6 +10,7 @@ import { filterDoctors, searchDoctors } from "./doctors";
 import { notificationStore, recordStore } from "./patient";
 import type { DayScheduleInput } from "./schedule";
 import { DOCTORS, getClinic, getDoctor } from "./seed";
+import { aiSummaryStore } from "./ai";
 import {
   addClinicDoctor,
   checkInForClinic,
@@ -17,6 +18,7 @@ import {
   completeVisit,
   doctorPatients,
   doctorQueue,
+  previewAiSummary,
   setClinicDoctorActive,
   updateOwnClinicSettings,
   updateOwnSchedule,
@@ -246,6 +248,72 @@ describe("complete visit + prescription", () => {
     );
     const booking = bookFuture("dr-sara-mohammadi", PATIENT);
     expect(() => completeVisit(doctorUser, booking.id, { items: [], notes: { fa: "", en: "" } })).toThrowError(
+      expect.objectContaining({ code: "invalid_input" }),
+    );
+    expect(appointmentStore.getById(booking.id)?.status).toBe("booked");
+  });
+});
+
+/* ------------------------------------------------------------------ */
+
+describe("AI visit summary (Phase 9)", () => {
+  const NOTES = { fa: "بیمار از تپش قلب شکایت دارد. فشار خون طبیعی است.", en: "Patient complains of palpitations. Blood pressure is normal." };
+
+  it("preview builds a summary without completing or storing anything", () => {
+    const booking = bookFuture("dr-sara-mohammadi", PATIENT);
+    const content = previewAiSummary(doctorUser, booking.id, NOTES, RX.items);
+    expect(content.chiefComplaint.fa).toBe("بیمار از تپش قلب شکایت دارد");
+    expect(content.prescriptionNote?.en).toContain("Aspirin");
+    expect(content.recommendations.fa).toContain("فشار خون");
+    expect(appointmentStore.getById(booking.id)?.status).toBe("booked");
+    expect(aiSummaryStore.forAppointment(PATIENT, booking.id)).toBeUndefined();
+  });
+
+  it("preview rejects another doctor, another clinic, and a cancelled appointment", () => {
+    const booking = bookFuture("dr-sara-mohammadi", PATIENT);
+    expect(() => previewAiSummary(aliUser, booking.id, NOTES)).toThrowError(
+      expect.objectContaining({ code: "not_owner" }),
+    );
+    expect(() => previewAiSummary(mehrDoctorUser, booking.id, NOTES)).toThrow(TenantAccessError);
+    const cancelled = bookFuture("dr-sara-mohammadi", PATIENT);
+    appointmentStore.cancel(cancelled.id, PATIENT);
+    expect(() => previewAiSummary(doctorUser, cancelled.id, NOTES)).toThrowError(
+      expect.objectContaining({ code: "already_cancelled" }),
+    );
+    expect(() => previewAiSummary(doctorUser, booking.id, { fa: "", en: "" })).toThrowError(
+      expect.objectContaining({ code: "invalid_input" }),
+    );
+  });
+
+  it("completing with visit notes stores the AI summary in the patient record", () => {
+    const booking = bookFuture("dr-sara-mohammadi", PATIENT);
+    const result = completeVisit(doctorUser, booking.id, RX, new Date(), NOTES);
+    expect(result.appointment.status).toBe("completed");
+    expect(result.aiSummary?.appointmentId).toBe(booking.id);
+    expect(result.aiSummary?.provider).toBe("demo");
+    const stored = aiSummaryStore.forAppointment(PATIENT, booking.id);
+    expect(stored?.content.chiefComplaint.fa).toBe("بیمار از تپش قلب شکایت دارد");
+    expect(stored?.content.prescriptionNote?.en).toContain("Aspirin");
+    expect(aiSummaryStore.forAppointment(OTHER_PATIENT, booking.id)).toBeUndefined();
+  });
+
+  it("completing with a prescription but no visit notes builds the summary from the prescription notes", () => {
+    const booking = bookFuture("dr-sara-mohammadi", PATIENT);
+    const result = completeVisit(doctorUser, booking.id, RX);
+    expect(result.aiSummary).toBeDefined();
+    expect(result.aiSummary?.content.chiefComplaint.fa).toBe("سه ماه دیگر مراجعه شود");
+  });
+
+  it("completing without notes or prescription stores no summary", () => {
+    const booking = bookFuture("dr-sara-mohammadi", PATIENT);
+    const result = completeVisit(doctorUser, booking.id);
+    expect(result.aiSummary).toBeUndefined();
+    expect(aiSummaryStore.forAppointment(PATIENT, booking.id)).toBeUndefined();
+  });
+
+  it("invalid visit notes complete nothing", () => {
+    const booking = bookFuture("dr-sara-mohammadi", PATIENT);
+    expect(() => completeVisit(doctorUser, booking.id, undefined, new Date(), { fa: "", en: "" })).toThrowError(
       expect.objectContaining({ code: "invalid_input" }),
     );
     expect(appointmentStore.getById(booking.id)?.status).toBe("booked");

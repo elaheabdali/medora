@@ -4,6 +4,8 @@ import { FileText, Pill, Trash2, Upload } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { formatDate, formatTime, formatWeekday, parseDateKey } from "@/lib/dates";
+import type { VisitSummaryContent } from "@/lib/ai";
+import { AiVisitSummary } from "./AiVisitSummary";
 import { Badge, Card } from "./ui/Card";
 import { Button } from "./ui/Button";
 import { FieldLabel, Input, Select } from "./ui/Field";
@@ -44,6 +46,8 @@ interface VisitRecord {
     clinicName: { fa: string; en: string };
   };
   prescription: { items: PrescriptionItem[]; notes: { fa: string; en: string } } | null;
+  /** Phase 9: the AI visit summary, stored next to the prescription. */
+  aiSummary: { content: VisitSummaryContent; provider: string } | null;
   documents: DocumentMeta[];
 }
 
@@ -236,6 +240,8 @@ export function MedicalRecord() {
                   ) : (
                     <p className="mt-3 text-sm text-muted">{t("noPrescription")}</p>
                   )}
+
+                  {visit.aiSummary && <AiVisitSummary content={visit.aiSummary.content} />}
 
                   {visit.documents.length > 0 && (
                     <div className="mt-3">

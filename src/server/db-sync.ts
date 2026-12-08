@@ -1,3 +1,4 @@
+import { aiSummaryStore, type AiVisitSummary } from "@/lib/ai";
 import { appointmentStore, type Appointment } from "@/lib/booking";
 import { dateKeyOf, parseDateKey, slotDateTime } from "@/lib/dates";
 import {
@@ -631,6 +632,46 @@ function persistPatient(): void {
         },
       });
     }
+    // Phase 9: the AI visit summaries for the demo patient, same
+    // upsert shape as the prescriptions above them.
+    for (const s of aiSummaryStore.listForPatient("u_patient")) {
+      await prisma.aiVisitSummary.upsert({
+        where: { id: s.id },
+        update: {
+          appointmentId: s.appointmentId,
+          patientId: s.patientId,
+          doctorId: s.doctorId,
+          clinicId: s.clinicId,
+          complaintFa: s.content.chiefComplaint.fa,
+          complaintEn: s.content.chiefComplaint.en,
+          findingsFa: s.content.findings.fa,
+          findingsEn: s.content.findings.en,
+          recommendationsFa: s.content.recommendations.fa,
+          recommendationsEn: s.content.recommendations.en,
+          prescriptionFa: s.content.prescriptionNote?.fa ?? null,
+          prescriptionEn: s.content.prescriptionNote?.en ?? null,
+          provider: s.provider,
+          createdAt: BigInt(s.createdAt),
+        },
+        create: {
+          id: s.id,
+          appointmentId: s.appointmentId,
+          patientId: s.patientId,
+          doctorId: s.doctorId,
+          clinicId: s.clinicId,
+          complaintFa: s.content.chiefComplaint.fa,
+          complaintEn: s.content.chiefComplaint.en,
+          findingsFa: s.content.findings.fa,
+          findingsEn: s.content.findings.en,
+          recommendationsFa: s.content.recommendations.fa,
+          recommendationsEn: s.content.recommendations.en,
+          prescriptionFa: s.content.prescriptionNote?.fa ?? null,
+          prescriptionEn: s.content.prescriptionNote?.en ?? null,
+          provider: s.provider,
+          createdAt: BigInt(s.createdAt),
+        },
+      });
+    }
   });
 }
 
@@ -808,6 +849,27 @@ export function initDb(): Promise<void> {
           issuedAt: Number(row.issuedAt),
         });
       }
+      for (const row of await prisma.aiVisitSummary.findMany()) {
+        const summary: AiVisitSummary = {
+          id: row.id,
+          appointmentId: row.appointmentId,
+          patientId: row.patientId,
+          doctorId: row.doctorId,
+          clinicId: row.clinicId,
+          content: {
+            chiefComplaint: { fa: row.complaintFa, en: row.complaintEn },
+            findings: { fa: row.findingsFa, en: row.findingsEn },
+            recommendations: { fa: row.recommendationsFa, en: row.recommendationsEn },
+            prescriptionNote:
+              row.prescriptionFa !== null && row.prescriptionEn !== null
+                ? { fa: row.prescriptionFa, en: row.prescriptionEn }
+                : null,
+          },
+          provider: "demo",
+          createdAt: Number(row.createdAt),
+        };
+        aiSummaryStore.restore(summary);
+      }
       const [dbNotifications, dbRooms, dbMessages, dbOtp] = await Promise.all([
         prisma.notification.findMany(),
         prisma.visitRoom.findMany(),
@@ -874,6 +936,7 @@ export function initDb(): Promise<void> {
       profileStore.onWrite = persistPatient;
       documentStore.onWrite = persistPatient;
       recordStore.onWrite = persistPatient;
+      aiSummaryStore.onWrite = persistPatient;
       notificationStore.onWrite = persistPatient;
       visitRoomStore.onWrite = persistVisits;
       setOtpOnWrite(persistOtp);

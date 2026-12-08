@@ -1,4 +1,5 @@
 import { getTranslations, setRequestLocale } from "next-intl/server";
+import { AiTriageChat } from "@/components/AiTriageChat";
 import { MedicalRecord } from "@/components/MedicalRecord";
 import { MyAppointments } from "@/components/MyAppointments";
 import { NotificationsFeed } from "@/components/NotificationsFeed";
@@ -41,6 +42,7 @@ export default async function PatientPanelPage({ params }: { params: Promise<{ l
         </p>
       </Card>
       <PatientDashboard />
+      <AiTriageChat />
       <NotificationsFeed />
       <MyAppointments />
       <MedicalRecord />

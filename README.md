@@ -442,6 +442,52 @@ CI, and launch readiness.
   `scripts/db-counts.ts` (Neon row counts) are kept in the repo
   for repeat verification.
 
+## Phase 9 — what is in this build
+
+AI features, behind one provider interface (`src/lib/ai.ts`) so a
+real LLM can replace the demo engine without touching the feature
+logic. The demo engine is deterministic, offline and fully
+testable: a curated symptom → specialty knowledge base (36
+symptoms, FA/EN), red-flag detection, scoring rules and summary
+templates. Every AI surface carries a "Demo AI" badge and the
+triage chat states plainly that it is not a medical diagnosis —
+the same honesty as the simulated payment gateway.
+
+- **AI triage chat** (patient panel, `AiTriageChat`,
+  `POST /api/ai/triage`, patient-only, 20/min rate limit): a
+  stateless decision tree over the transcript — red flag →
+  symptom → severity → duration → recommendation. Ten red-flag
+  symptoms (chest pain, severe breathlessness, sudden weakness,
+  loss of consciousness, coughing blood, …) short-circuit to
+  emergency advice (call 115) instead of a booking. A finished
+  triage names the specialty, the urgency, and the three
+  soonest-ranked doctors with booking links.
+- **Smart doctor matching** (`SmartSuggestions` on `/doctors`,
+  `GET /api/ai/suggestions`, public): an explainable score —
+  specialty +50, symptom +10, insurance +15, same city +10,
+  top-rated up to +10, soonest slot up to +15, online +5 — with
+  the reasons shown next to every rank. Inactive doctors never
+  appear; ties break by rating, then fee.
+- **AI visit summary** (`AiVisitSummary`, `POST
+  /api/ai/summary/preview`, doctor-only, 20/min): the doctor
+  writes raw visit notes in the complete-visit form, previews the
+  structured summary (chief complaint from the first sentence,
+  findings, specialty aftercare + medication + urgent-care
+  recommendations), and on completion the server regenerates it
+  from the submitted notes — never trusted from the client — and
+  stores it in the patient record next to the prescription. The
+  patient reads it in their medical record.
+- **Provider interface** (`AiProvider` with `DemoAiProvider`):
+  `getAiProvider()` selects by `AI_PROVIDER` (default `demo`);
+  anything else is a typed `AiError` (`llm_not_configured`,
+  HTTP 503) until a real OpenAI-compatible provider class is
+  added — never a silent fallback that pretends to be a model.
+- **Persistence**: summaries live in `AiSummaryStore`
+  (globalThis-pinned, one per appointment) with the same
+  Neon write-through + startup hydration as prescriptions
+  (`src/server/db-sync.ts`); migration `0003_ai_summaries`
+  applied to the real Neon database.
+
 ## Stack
 
 Next.js · React · TypeScript (strict) · Tailwind CSS · next-intl ·
@@ -457,6 +503,24 @@ npm test           # unit tests
 npm run build      # production build
 npm run start      # production server
 ```
+
+## Verification (Phase 9, measured)
+
+- Unit tests: **258 passed / 258** (Vitest, 20 files) — the 215
+  Phase 8 tests plus 30 AI-engine, 6 staff (preview/complete with
+  summaries) and 7 AI-API validation tests.
+- `npm run typecheck` — clean. `npm run lint` — zero errors.
+- Production build — passes.
+- Playwright E2E: **19 passed / 19** (Chromium) — the 15 Phase 8
+  tests plus 4 Phase 9 tests: smart suggestions rank the dentist
+  first for a toothache with reasons, the triage chat walks
+  symptom → severity → duration to a specialty and doctors, a
+  red-flag symptom shows emergency advice and no booking link,
+  and a doctor previews + saves an AI summary that the patient
+  then reads in their medical record.
+- Neon: migration `0003_ai_summaries` applied (`prisma migrate
+  deploy` through the tunnel); `prisma migrate status` reports the
+  schema up to date (3 migrations).
 
 ## Verification (Phase 8, measured)
 
@@ -605,7 +669,8 @@ Phase 1: scaffold + discovery ✓ · Phase 2: OTP auth + multi-tenancy +
 roles ✓ · Phase 3: Jalali booking engine ✓ · Phase 4: patient panel +
 medical record + live reminders ✓ · Phase 5: doctor/clinic panels ✓ ·
 Phase 6: payments + clinic subscriptions ✓ · Phase 7: telehealth
-visit room ✓ · Phase 8: hardening + launch ✓.
+visit room ✓ · Phase 8: hardening + launch ✓ · Phase 9: AI triage,
+smart matching + visit summaries ✓.
 
 ## License
 

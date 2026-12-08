@@ -97,4 +97,8 @@ export const RATE_LIMITS = {
   paymentStart: { limit: 20, windowMs: 60 * 1000 },
   /** Subscription changes: 10 per IP per minute. */
   subscription: { limit: 10, windowMs: 60 * 1000 },
+  /** AI triage chat turns: 20 per IP per minute. */
+  aiTriage: { limit: 20, windowMs: 60 * 1000 },
+  /** AI summary previews: 20 per IP per minute. */
+  aiSummary: { limit: 20, windowMs: 60 * 1000 },
 } as const;

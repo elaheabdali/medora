@@ -1,16 +1,18 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { CalendarCheck, CheckCircle2, Clock, Pill, Plus, Save, Trash2, Users } from "lucide-react";
+import { CalendarCheck, CheckCircle2, Clock, Pill, Plus, Save, Sparkles, Trash2, Users } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { formatDate, formatTime, formatWeekday, parseDateKey } from "@/lib/dates";
 import { SLOT_MINUTE_CHOICES } from "@/lib/schedule";
+import type { VisitSummaryContent } from "@/lib/ai";
+import { AiVisitSummary } from "./AiVisitSummary";
 import { Badge, Card } from "./ui/Card";
 import { Button, ButtonLink } from "./ui/Button";
-import { FieldLabel, Input, Select } from "./ui/Field";
+import { FieldLabel, Input, Select, Textarea } from "./ui/Field";
 
 /**
  * Doctor panel (Phase 5): own appointment queue (today / upcoming /
@@ -111,6 +113,7 @@ const DISPLAY_ORDER = [6, 0, 1, 2, 3, 4, 5]; // Saturday first
 export function DoctorPanel() {
   const t = useTranslations("Staff");
   const tv = useTranslations("Visit");
+  const ta = useTranslations("Ai");
   const locale = useLocale();
   const loc = locale as "fa" | "en";
 
@@ -125,6 +128,12 @@ export function DoctorPanel() {
   const [items, setItems] = useState<RxItem[]>([{ ...EMPTY_ITEM }]);
   const [notesFa, setNotesFa] = useState("");
   const [notesEn, setNotesEn] = useState("");
+  // Phase 9: raw visit notes + the AI summary preview/saved summary.
+  const [visitNotesFa, setVisitNotesFa] = useState("");
+  const [visitNotesEn, setVisitNotesEn] = useState("");
+  const [preview, setPreview] = useState<VisitSummaryContent | null>(null);
+  const [previewBusy, setPreviewBusy] = useState(false);
+  const [savedSummary, setSavedSummary] = useState<VisitSummaryContent | null>(null);
 
   // Schedule editor state.
   const [affected, setAffected] = useState<StaffAppointment[]>([]);
@@ -194,6 +203,35 @@ export function DoctorPanel() {
     };
   }, [applyData, t]);
 
+  async function previewSummary(id: string) {
+    if (visitNotesFa.trim() === "" && visitNotesEn.trim() === "") return;
+    setError(null);
+    setPreviewBusy(true);
+    try {
+      const res = await fetch("/api/ai/summary/preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          appointmentId: id,
+          notes: { fa: visitNotesFa, en: visitNotesEn },
+          prescriptionItems: items
+            .filter((item) => item.nameFa.trim() !== "" || item.nameEn.trim() !== "")
+            .map((item) => ({ name: { fa: item.nameFa, en: item.nameEn } })),
+        }),
+      });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => null)) as { error?: string } | null;
+        throw new Error(data?.error ?? "generic");
+      }
+      const data = (await res.json()) as { summary: VisitSummaryContent };
+      setPreview(data.summary);
+    } catch (err) {
+      setError(errorMessage(err instanceof Error ? err.message : undefined));
+    } finally {
+      setPreviewBusy(false);
+    }
+  }
+
   async function complete(id: string, withPrescription: boolean) {
     setError(null);
     setNotice(null);
@@ -211,20 +249,31 @@ export function DoctorPanel() {
             },
           }
         : {};
+      // Phase 9: raw visit notes travel with the completion; the server
+      // generates the AI summary from them (never trusts a client one).
+      const visitNotes =
+        visitNotesFa.trim() !== "" || visitNotesEn.trim() !== ""
+          ? { fa: visitNotesFa, en: visitNotesEn }
+          : undefined;
       const res = await fetch(`/api/doctor/appointments/${id}/complete`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
+        body: JSON.stringify(visitNotes ? { ...body, visitNotes } : body),
       });
       if (!res.ok) {
         const data = (await res.json().catch(() => null)) as { error?: string } | null;
         throw new Error(data?.error ?? "generic");
       }
+      const data = (await res.json()) as { aiSummary?: { content: VisitSummaryContent } | null };
+      setSavedSummary(data.aiSummary?.content ?? null);
+      setNotice(t("completeDone") + (data.aiSummary ? ` ${ta("summarySaved")}` : ""));
       setCompletingId(null);
       setItems([{ ...EMPTY_ITEM }]);
       setNotesFa("");
       setNotesEn("");
-      setNotice(t("completeDone"));
+      setVisitNotesFa("");
+      setVisitNotesEn("");
+      setPreview(null);
       await load();
     } catch (err) {
       setError(errorMessage(err instanceof Error ? err.message : undefined));
@@ -299,6 +348,8 @@ export function DoctorPanel() {
                 setCompletingId(a.id);
                 setError(null);
                 setNotice(null);
+                setPreview(null);
+                setSavedSummary(null);
               }}
             >
               <CheckCircle2 className="h-4 w-4" />
@@ -359,6 +410,47 @@ export function DoctorPanel() {
                 <Input id="rx-notes-en" dir="ltr" value={notesEn} onChange={(e) => setNotesEn(e.target.value)} />
               </div>
             </div>
+            <div className="mt-4 border-t border-border pt-3">
+              <p className="flex flex-wrap items-center gap-2 text-sm font-extrabold">
+                <Sparkles className="h-4 w-4 text-primary" />
+                {ta("summaryTitle")}
+                <Badge tone="primary">{ta("demoBadge")}</Badge>
+              </p>
+              <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                <div>
+                  <FieldLabel htmlFor="visit-notes-fa">{ta("visitNotesFa")}</FieldLabel>
+                  <Textarea
+                    id="visit-notes-fa"
+                    dir="rtl"
+                    value={visitNotesFa}
+                    onChange={(e) => setVisitNotesFa(e.target.value)}
+                    placeholder={ta("visitNotesPlaceholder")}
+                  />
+                </div>
+                <div>
+                  <FieldLabel htmlFor="visit-notes-en">{ta("visitNotesEn")}</FieldLabel>
+                  <Textarea
+                    id="visit-notes-en"
+                    dir="ltr"
+                    value={visitNotesEn}
+                    onChange={(e) => setVisitNotesEn(e.target.value)}
+                    placeholder={ta("visitNotesPlaceholder")}
+                  />
+                </div>
+              </div>
+              <div className="mt-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={previewBusy || (visitNotesFa.trim() === "" && visitNotesEn.trim() === "")}
+                  onClick={() => void previewSummary(a.id)}
+                >
+                  <Sparkles className="h-4 w-4" />
+                  {previewBusy ? ta("summaryGenerating") : ta("summaryGenerate")}
+                </Button>
+              </div>
+              {preview && <AiVisitSummary content={preview} />}
+            </div>
             <div className="mt-3 flex flex-wrap gap-2">
               <Button size="sm" variant="outline" onClick={() => setItems((prev) => [...prev, { ...EMPTY_ITEM }])}>
                 <Plus className="h-4 w-4" />
@@ -395,6 +487,11 @@ export function DoctorPanel() {
     <>
       {notice && <p className="mt-5 rounded-xl bg-primary-muted px-3 py-2 text-sm font-bold text-primary">{notice}</p>}
       {error && <p className="mt-3 text-sm text-red-600 dark:text-red-400">{error}</p>}
+      {savedSummary && (
+        <Card className="mt-5 p-6">
+          <AiVisitSummary content={savedSummary} />
+        </Card>
+      )}
 
       {queue === null ? (
         <Card className="mt-5 p-6">

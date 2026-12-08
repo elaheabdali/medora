@@ -4,6 +4,7 @@ import { recordStore, type Prescription, type PrescriptionItem } from "./patient
 import { notifyCheckIn, notifyVisitCompleted } from "./patient-seed";
 import { buildWeeklySchedule, defaultWeeklySchedule, validateWeeklySchedule, type DayScheduleInput } from "./schedule";
 import { paymentLedger } from "./payments";
+import { aiSummaryStore, getAiProvider, type AiVisitSummary, type VisitSummaryContent } from "./ai";
 import {
   addDoctor,
   DOCTORS,
@@ -233,6 +234,63 @@ let rxCounter = 0;
 export interface CompleteVisitResult {
   appointment: Appointment;
   prescription?: Prescription;
+  /** The AI summary generated from the visit notes (Phase 9). */
+  aiSummary?: AiVisitSummary;
+}
+
+export interface VisitNotesInput {
+  fa: string;
+  en: string;
+}
+
+/**
+ * Validate raw visit notes (Phase 9): either language may be empty,
+ * but at least one must carry text, and neither may exceed 2000 chars.
+ */
+export function validateVisitNotes(notes: VisitNotesInput): StaffErrorCode | undefined {
+  if (typeof notes.fa !== "string" || typeof notes.en !== "string") return "invalid_input";
+  if (notes.fa.trim() === "" && notes.en.trim() === "") return "invalid_input";
+  if (notes.fa.length > 2000 || notes.en.length > 2000) return "invalid_input";
+  return undefined;
+}
+
+/**
+ * Build the AI visit summary for one of the doctor's own appointments
+ * WITHOUT completing it — the preview behind the "Generate AI summary"
+ * button in the complete-visit form. Ownership and lifecycle are
+ * checked exactly as in completeVisit (own doctor, own clinic, not
+ * cancelled, not already completed), so a preview can never leak
+ * another doctor's visit. Nothing is stored here; the caller decides
+ * whether to send the notes with the completion.
+ */
+export function previewAiSummary(
+  user: User,
+  appointmentId: string,
+  notes: VisitNotesInput,
+  prescriptionItems: { name: LocalizedText }[] = [],
+): VisitSummaryContent {
+  const doctor = requireDoctorProfile(user);
+  const appointment = appointmentStore.getById(appointmentId);
+  if (!appointment) throw new BookingError("not_found", `Unknown appointment: ${appointmentId}`);
+  if (appointment.clinicId !== user.clinicId) {
+    throw new TenantAccessError(`Appointment ${appointmentId} belongs to another tenant`);
+  }
+  if (appointment.doctorId !== doctor.id) {
+    throw new BookingError("not_owner", `Appointment ${appointmentId} belongs to another doctor`);
+  }
+  if (appointment.status === "cancelled") {
+    throw new BookingError("already_cancelled", `Appointment ${appointmentId} is cancelled`);
+  }
+  if (appointment.status === "completed") {
+    throw new BookingError("already_completed", `Appointment ${appointmentId} is already completed`);
+  }
+  const error = validateVisitNotes(notes);
+  if (error) throw new StaffError(error);
+  return getAiProvider().buildVisitSummary({
+    notes: { fa: notes.fa, en: notes.en },
+    specialtyId: doctor.specialtyId,
+    prescriptionItems,
+  });
 }
 
 /**
@@ -241,12 +299,19 @@ export interface CompleteVisitResult {
  * are checked BEFORE the lifecycle transition, so a rejected request
  * never completes the visit; the prescription is stored only after the
  * engine commits the completion, and the patient is notified last.
+ *
+ * Phase 9: when the doctor also writes raw visit notes (or a
+ * prescription, whose notes are the raw notes), the AI provider builds
+ * a structured visit summary from them and it is stored in the
+ * patient record next to the prescription — generated server-side from
+ * the submitted notes, never trusted from the client.
  */
 export function completeVisit(
   user: User,
   appointmentId: string,
   prescriptionInput?: PrescriptionInput,
   now: Date = new Date(),
+  visitNotes?: VisitNotesInput,
 ): CompleteVisitResult {
   const doctor = requireDoctorProfile(user);
   const appointment = appointmentStore.getById(appointmentId);
@@ -259,6 +324,10 @@ export function completeVisit(
   }
   if (prescriptionInput) {
     const error = validatePrescription(prescriptionInput);
+    if (error) throw new StaffError(error);
+  }
+  if (visitNotes) {
+    const error = validateVisitNotes(visitNotes);
     if (error) throw new StaffError(error);
   }
   const completed = appointmentStore.complete(appointmentId, now);
@@ -277,8 +346,25 @@ export function completeVisit(
     };
     recordStore.add(prescription);
   }
+  let aiSummary: AiVisitSummary | undefined;
+  const summaryNotes = visitNotes ?? prescription?.notes;
+  if (summaryNotes) {
+    const content = getAiProvider().buildVisitSummary({
+      notes: { fa: summaryNotes.fa, en: summaryNotes.en },
+      specialtyId: doctor.specialtyId,
+      prescriptionItems: prescription?.items ?? [],
+    });
+    aiSummary = aiSummaryStore.save({
+      appointmentId: completed.id,
+      patientId: completed.patientId,
+      doctorId: doctor.id,
+      clinicId: completed.clinicId,
+      content,
+      provider: "demo",
+    });
+  }
   notifyVisitCompleted(completed, Boolean(prescription));
-  return { appointment: completed, prescription };
+  return { appointment: completed, prescription, aiSummary };
 }
 
 /* ------------------------------------------------------------------ */

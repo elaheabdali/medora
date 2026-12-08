@@ -271,6 +271,33 @@ model Prescription {
   @@map("prescriptions")
 }
 
+/**
+ * Phase 9: one AI visit summary per appointment, generated server-side
+ * from the doctor's raw notes. The content is stored as bilingual
+ * fields (the demo engine writes both languages); a future LLM
+ * provider writes the same shape through the same store.
+ */
+model AiVisitSummary {
+  id               String @id
+  appointmentId    String @unique
+  patientId        String
+  doctorId         String
+  clinicId         String
+  complaintFa      String
+  complaintEn      String
+  findingsFa       String
+  findingsEn       String
+  recommendationsFa String
+  recommendationsEn String
+  prescriptionFa   String?
+  prescriptionEn   String?
+  provider         String // "demo" until a real LLM provider lands
+  createdAt        BigInt // epoch ms
+
+  @@index([patientId])
+  @@map("ai_visit_summaries")
+}
+
 model Notification {
   id            String  @id
   patientId     String

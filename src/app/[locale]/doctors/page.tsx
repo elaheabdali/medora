@@ -5,6 +5,7 @@ import { DoctorCard } from "@/components/DoctorCard";
 import { DoctorsFilters } from "@/components/DoctorsFilters";
 import { SiteFooter } from "@/components/SiteFooter";
 import { SiteHeader } from "@/components/SiteHeader";
+import { SmartSuggestions } from "@/components/SmartSuggestions";
 import { getEarliestSlot, parseFilters, searchDoctors } from "@/lib/doctors";
 
 export default async function DoctorsPage({
@@ -28,6 +29,12 @@ export default async function DoctorsPage({
       <main className="mx-auto max-w-6xl px-4 py-10">
         <h1 className="text-3xl font-black">{t("title")}</h1>
         <p className="mt-2 max-w-2xl text-muted">{t("subtitle")}</p>
+
+        <div className="mt-6">
+          <Suspense fallback={null}>
+            <SmartSuggestions />
+          </Suspense>
+        </div>
 
         <div className="mt-6">
           <Suspense fallback={null}>

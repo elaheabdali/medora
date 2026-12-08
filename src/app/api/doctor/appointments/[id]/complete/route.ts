@@ -36,6 +36,18 @@ const bodySchema = z
       })
       .strict()
       .optional(),
+    /**
+     * Phase 9: the doctor's raw visit notes (either language may be
+     * empty, at least one must carry text). When present — or when a
+     * prescription is written, whose notes are the raw notes — the
+     * server builds the AI visit summary and stores it in the patient
+     * record; the summary is generated server-side, never trusted from
+     * the client.
+     */
+    visitNotes: z
+      .object({ fa: z.string().max(2000), en: z.string().max(2000) })
+      .strict()
+      .optional(),
   })
   .strict();
 
@@ -49,10 +61,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     return NextResponse.json({ error: "invalid_input" }, { status: 400 });
   }
   try {
-    const result = completeVisit(auth.user, id, parsed.data.prescription);
+    const result = completeVisit(auth.user, id, parsed.data.prescription, new Date(), parsed.data.visitNotes);
     return NextResponse.json({
       appointment: presentStaffAppointment(result.appointment),
       prescription: result.prescription ?? null,
+      aiSummary: result.aiSummary ?? null,
     });
   } catch (error) {
     const response = staffErrorResponse(error);
