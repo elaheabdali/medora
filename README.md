@@ -460,8 +460,9 @@ npm run start      # production server
 
 ## Verification (Phase 8, measured)
 
-- Unit tests: **189 passed / 189** (Vitest, 15 files) — the 166
-  Phase 1–7 tests plus 16 attack tests and 7 rate-limit tests.
+- Unit tests: **215 passed / 215** (Vitest, 18 files) — the 189
+  Phase 8 tests plus 5 Jalali-picker, 4 join-window and 17
+  mock-payment tests.
 - `npm run typecheck` — clean. `npm run lint` — zero errors.
 - Production build — passes **with and without `DATABASE_URL`
   set**.
