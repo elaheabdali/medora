@@ -1,5 +1,5 @@
 import { appointmentStore, type Appointment } from "./booking";
-import { addDays, dateKeyOf, parseDateKey, slotDateTime } from "./dates";
+import { addDays, clinicWeekday, dateKeyOf, parseDateKey, slotDateTime, timeKeyOf } from "./dates";
 import {
   documentStore,
   notificationStore,
@@ -37,7 +37,7 @@ function recentPastSlot(doctorId: string, withinDays: number, now: Date): { date
   if (!doctor) return undefined;
   for (let back = 1; back <= withinDays; back++) {
     const day = addDays(now, -back);
-    const schedule = doctor.weeklySchedule.find((s) => s.weekday === day.getDay());
+    const schedule = doctor.weeklySchedule.find((s) => s.weekday === clinicWeekday(day));
     if (!schedule || schedule.slots.length === 0) continue;
     const time = schedule.slots[0];
     if (slotDateTime(day, time) < now) return { dateKey: dateKeyOf(day), time };
@@ -203,7 +203,9 @@ export function ensureVisitSeed(now: Date = new Date()): void {
   if (slot !== grid && slot.getMinutes() % 30 === 0) {
     slot.setTime(slot.getTime() + 7 * 60_000);
   }
-  const time = `${String(slot.getHours()).padStart(2, "0")}:${String(slot.getMinutes()).padStart(2, "0")}`;
+  // The stored time is a Tehran wall-clock time (see lib/dates.ts), so
+  // it is read off the slot in Tehran, not in the server's timezone.
+  const time = timeKeyOf(slot);
   appointmentStore.insertSeeded({
     id: VISIT_APPOINTMENT_ID,
     patientId: DEMO_PATIENT_ID,

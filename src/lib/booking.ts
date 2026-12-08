@@ -1,4 +1,4 @@
-import { addDays, dateKeyOf, parseDateKey, slotDateTime } from "./dates";
+import { addDays, clinicWeekday, dateKeyOf, parseDateKey, slotDateTime } from "./dates";
 import { getDoctor } from "./seed";
 import type { Doctor, VisitType } from "./types";
 
@@ -106,7 +106,7 @@ export interface DaySlot {
 
 /** Working-hours slot start times for one day; [] on a day off. */
 export function workingSlotsForDay(doctor: Doctor, day: Date): string[] {
-  const schedule = doctor.weeklySchedule.find((s) => s.weekday === day.getDay());
+  const schedule = doctor.weeklySchedule.find((s) => s.weekday === clinicWeekday(day));
   return schedule ? [...schedule.slots] : [];
 }
 
@@ -279,7 +279,7 @@ export class AppointmentStore {
     }
     const day = parseDateKey(dateKey);
     if (!day) throw new BookingError("invalid_slot", `Bad date key: ${dateKey}`);
-    const daySchedule = doctor.weeklySchedule.find((s) => s.weekday === day.getDay());
+    const daySchedule = doctor.weeklySchedule.find((s) => s.weekday === clinicWeekday(day));
     if (!daySchedule || daySchedule.slots.length === 0) {
       throw new BookingError("not_working_day", `Doctor ${doctor.id} does not work on ${dateKey}`);
     }

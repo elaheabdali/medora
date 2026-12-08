@@ -1,5 +1,43 @@
 import { describe, expect, it } from "vitest";
-import { formatDate, formatFee, isoToJalaliParts, jalaliToIso, toFaDigits } from "./dates";
+import {
+  clinicWeekday,
+  dateKeyOf,
+  formatDate,
+  formatFee,
+  isoToJalaliParts,
+  jalaliToIso,
+  parseDateKey,
+  slotDateTime,
+  timeKeyOf,
+  toFaDigits,
+} from "./dates";
+
+describe("clinic timezone anchor (Asia/Tehran)", () => {
+  it("reads a slot time as Tehran wall time, not server-local time", () => {
+    // 10:00 on 2026-12-05 in Tehran is 06:30 UTC (UTC+3:30, no DST).
+    // On a UTC server the old setHours implementation returned 10:00 UTC.
+    const slot = slotDateTime(parseDateKey("2026-12-05") as Date, "10:00");
+    expect(slot.toISOString()).toBe("2026-12-05T06:30:00.000Z");
+    expect(slotDateTime(parseDateKey("2026-12-08") as Date, "16:00").toISOString()).toBe(
+      "2026-12-08T12:30:00.000Z",
+    );
+  });
+
+  it("derives the date key from the Tehran calendar date", () => {
+    // 21:00 UTC on Dec 4 is 00:30 Tehran on Dec 5.
+    expect(dateKeyOf(new Date(Date.UTC(2026, 11, 4, 21, 0)))).toBe("2026-12-05");
+    // 20:00 UTC on Dec 5 is 23:30 Tehran on Dec 5.
+    expect(dateKeyOf(new Date(Date.UTC(2026, 11, 5, 20, 0)))).toBe("2026-12-05");
+  });
+
+  it("reads wall-clock time and weekday in Tehran", () => {
+    // 06:30 UTC on Saturday Dec 5 is 10:00 Tehran, still Saturday.
+    expect(timeKeyOf(new Date(Date.UTC(2026, 11, 5, 6, 30)))).toBe("10:00");
+    expect(clinicWeekday(new Date(Date.UTC(2026, 11, 5, 6, 30)))).toBe(6);
+    // 21:00 UTC on Friday Dec 4 is 00:30 Tehran on Saturday Dec 5.
+    expect(clinicWeekday(new Date(Date.UTC(2026, 11, 4, 21, 0)))).toBe(6);
+  });
+});
 
 describe("formatDate", () => {
   it("renders the Jalali calendar in FA", () => {

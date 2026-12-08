@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { appointmentStore, BookingError, type Appointment } from "./booking";
+import { parseDateKey, slotDateTime } from "./dates";
 import { notificationStore, recordStore } from "./patient";
 import { completeVisit } from "./staff";
 import { findUserById, type User } from "./users";
@@ -27,10 +28,13 @@ import {
 
 const DAY = "2026-12-05";
 const SLOT_TIME = "10:00";
-const BEFORE_WINDOW = new Date(2026, 11, 5, 9, 44, 0); // 16 min before
-const IN_WINDOW = new Date(2026, 11, 5, 9, 50, 0); // 10 min before
-const LIVE_AT = new Date(2026, 11, 5, 10, 1, 0);
-const END_AT = new Date(2026, 11, 5, 10, 21, 0); // 20 minutes later
+// Fixed clocks are Tehran wall times, built with slotDateTime so they
+// mean the same instant in any runner timezone (see lib/dates.ts).
+const at = (time: string): Date => slotDateTime(parseDateKey(DAY) as Date, time);
+const BEFORE_WINDOW = at("09:44"); // 16 min before
+const IN_WINDOW = at("09:50"); // 10 min before
+const LIVE_AT = at("10:01");
+const END_AT = at("10:21"); // 20 minutes later
 
 const patient = findUserById("u_patient") as User;
 const doctor = findUserById("u_doctor") as User;
@@ -129,10 +133,27 @@ describe("join window", () => {
   it("opens exactly JOIN_EARLY_MINUTES before the slot", () => {
     const a = onlineAppointment();
     expect(roomWindow(a, BEFORE_WINDOW)).toBe("before");
-    const opensAt = new Date(2026, 11, 5, 10 - 0, 0);
-    opensAt.setMinutes(opensAt.getMinutes() - JOIN_EARLY_MINUTES);
+    const opensAt = at("09:45");
     expect(roomWindow(a, opensAt)).toBe("open");
     expect(roomWindow(a, IN_WINDOW)).toBe("open");
+  });
+
+  it("a 16:00 Tehran slot opens at 15:45 Tehran even when the server runs in UTC", () => {
+    // Regression: the production server runs in UTC, and slot times were
+    // read in the server's local timezone — so a 16:00 Tehran slot was
+    // treated as 16:00 UTC (19:30 Tehran) and its room stayed closed
+    // at 16:55 Tehran. These clocks are built as UTC instants, the way
+    // a UTC server sees them: 15:45 Tehran = 12:15 UTC, 15:50 = 12:20,
+    // 15:30 = 12:00. (December: Tehran is UTC+3:30, no DST.)
+    const a = onlineAppointment({ dateKey: "2026-12-08", time: "16:00" });
+    const opensAt = new Date(Date.UTC(2026, 11, 8, 12, 15));
+    expect(roomWindow(a, opensAt)).toBe("open");
+    expect(roomWindow(a, new Date(Date.UTC(2026, 11, 8, 12, 20)))).toBe("open");
+    expect(roomWindow(a, new Date(Date.UTC(2026, 11, 8, 12, 0)))).toBe("before");
+    // And joining at 15:50 Tehran succeeds instead of throwing too_early.
+    const store = new VisitRoomStore();
+    expect(() => store.join(a, "patient", new Date(Date.UTC(2026, 11, 8, 12, 20)))).not.toThrow();
+    expect(JOIN_EARLY_MINUTES).toBe(15);
   });
 
   it("joining before the window is too_early", () => {

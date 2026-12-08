@@ -1,5 +1,5 @@
 import { appointmentStore, BookingError, type Appointment } from "./booking";
-import { dateKeyOf, parseDateKey, slotDateTime } from "./dates";
+import { clinicWeekday, dateKeyOf, parseDateKey, slotDateTime } from "./dates";
 import { recordStore, type Prescription, type PrescriptionItem } from "./patient";
 import { notifyCheckIn, notifyVisitCompleted } from "./patient-seed";
 import { buildWeeklySchedule, defaultWeeklySchedule, validateWeeklySchedule, type DayScheduleInput } from "./schedule";
@@ -183,7 +183,7 @@ export function affectedBySchedule(doctorId: string, schedule: DaySchedule[], no
       if (!start || start <= now) return false;
       const day = parseDateKey(a.dateKey);
       if (!day) return false;
-      const daySchedule = schedule.find((s) => s.weekday === day.getDay());
+      const daySchedule = schedule.find((s) => s.weekday === clinicWeekday(day));
       return !daySchedule || !daySchedule.slots.includes(a.time);
     })
     .sort(bySlot);

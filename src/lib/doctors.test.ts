@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { filterDoctors, filtersToQuery, getAvailableSlots, getEarliestSlot, parseFilters, searchDoctors, sortDoctors } from "./doctors";
+import { parseDateKey, slotDateTime } from "./dates";
 import { DOCTORS } from "./seed";
 import { EMPTY_FILTERS, type DoctorFilters } from "./types";
 
-// Fixed "now": Saturday 2026-12-05 08:00 local — before any morning slot.
-const NOW = new Date(2026, 11, 5, 8, 0, 0);
+// Fixed "now": Saturday 2026-12-05 08:00 Tehran — before any morning slot.
+// Built with slotDateTime so it means Tehran wall time in any runner
+// timezone (see lib/dates.ts).
+const NOW = slotDateTime(parseDateKey("2026-12-05") as Date, "08:00");
 
 const withFilters = (partial: Partial<DoctorFilters>): DoctorFilters => ({ ...EMPTY_FILTERS, ...partial });
 
@@ -99,7 +102,7 @@ describe("availability", () => {
   });
 
   it("never returns past times on the current day", () => {
-    const afternoon = new Date(2026, 11, 5, 15, 0, 0);
+    const afternoon = slotDateTime(parseDateKey("2026-12-05") as Date, "15:00");
     for (const doctor of DOCTORS) {
       for (const slot of getAvailableSlots(doctor, afternoon)) {
         expect(slot.date.getTime()).toBeGreaterThan(afternoon.getTime());

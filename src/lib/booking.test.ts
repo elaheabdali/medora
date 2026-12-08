@@ -9,15 +9,19 @@ import {
   workingSlotsForDay,
 } from "./booking";
 import { getDoctor } from "./seed";
+import { parseDateKey, slotDateTime } from "./dates";
 import type { Doctor } from "./types";
 
-// Fixed clock: Saturday 2026-12-05 08:00 local — before the morning block.
+// Fixed clock: Saturday 2026-12-05 08:00 Tehran — before the morning block.
 // dr-sara-mohammadi (pars-clinic) works Sat–Wed, 09:00–11:30 in 30-min
 // slots → start times 09:00, 09:30, 10:00, 10:30, 11:00. Friday is off.
-const NOW = new Date(2026, 11, 5, 8, 0, 0);
+// Fixed clocks are built with slotDateTime so they mean Tehran wall
+// time in any runner timezone (see lib/dates.ts).
 const SAT = "2026-12-05";
 const SUN = "2026-12-06";
 const FRI = "2026-12-11";
+const at = (time: string): Date => slotDateTime(parseDateKey(SAT) as Date, time);
+const NOW = at("08:00");
 
 const PATIENT = "u_patient";
 const OTHER_PATIENT = "u_other_patient";
@@ -58,7 +62,7 @@ describe("slot generation", () => {
   });
 
   it("excludes past slots on the current day", () => {
-    const afternoon = new Date(2026, 11, 5, 10, 15, 0);
+    const afternoon = at("10:15");
     const slots = getDaySlots(doctor("dr-sara-mohammadi"), new Date(2026, 11, 5), [], afternoon);
     const available = slots.filter((s) => s.available).map((s) => s.time);
     expect(available).toEqual(["10:30", "11:00"]);
@@ -128,7 +132,7 @@ describe("booking — validation", () => {
 
   it("rejects booking a slot in the past", () => {
     const store = new AppointmentStore();
-    const lateMorning = new Date(2026, 11, 5, 10, 0, 0);
+    const lateMorning = at("10:00");
     expect(() =>
       store.book({ patientId: PATIENT, doctorId: "dr-sara-mohammadi", dateKey: SAT, time: "09:00", visitType: "online", now: lateMorning }),
     ).toThrowError(expect.objectContaining({ code: "in_the_past" }));
@@ -207,7 +211,7 @@ describe("lifecycle — cancel", () => {
   it("a past appointment cannot be cancelled", () => {
     const store = new AppointmentStore();
     const a = bookSara(store, "09:00");
-    const after = new Date(2026, 11, 5, 12, 0, 0);
+    const after = at("12:00");
     expect(() => store.cancel(a.id, PATIENT, after)).toThrowError(
       expect.objectContaining({ code: "appointment_past" }),
     );
@@ -249,7 +253,7 @@ describe("lifecycle — reschedule", () => {
     expect(() => store.reschedule(a.id, OTHER_PATIENT, { dateKey: SUN, time: "10:00" }, NOW)).toThrowError(
       expect.objectContaining({ code: "not_owner" }),
     );
-    const after = new Date(2026, 11, 5, 12, 0, 0);
+    const after = at("12:00");
     expect(() => store.reschedule(a.id, PATIENT, { dateKey: SUN, time: "10:00" }, after)).toThrowError(
       expect.objectContaining({ code: "appointment_past" }),
     );

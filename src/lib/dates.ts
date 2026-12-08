@@ -67,18 +67,83 @@ export function formatFee(feeToman: number, locale: AppLocale): string {
 /* ------------------------------------------------------------------ */
 /* Booking-engine date helpers (Phase 3).                              */
 /*                                                                     */
-/* Appointments are keyed by a *local Gregorian* date key             */
+/* Appointments are keyed by a *clinic-local Gregorian* date key      */
 /* ("YYYY-MM-DD") + "HH:MM" time. The Jalali calendar is a display    */
 /* layer over the same underlying dates: FA renders Jalali months,    */
 /* EN renders Gregorian months, both resolve to identical date keys.  */
+/*                                                                     */
+/* "Clinic-local" means Asia/Tehran, anchored explicitly — never the  */
+/* server's local timezone. The production server runs in UTC, so     */
+/* reading wall-clock fields off a Date (getHours / setHours) would   */
+/* silently shift every slot by +3:30: a 16:00 Tehran slot was read   */
+/* as 16:00 UTC (19:30 Tehran), and its 15-minute join window only    */
+/* opened at 19:15 Tehran — hours after the visit. Every helper      */
+/* below therefore resolves dates through CLINIC_TIME_ZONE.           */
 /* ------------------------------------------------------------------ */
 
-/** Local date key "YYYY-MM-DD" for a Date (never UTC — clinic-local). */
+/** The clinic's timezone: every slot time and date key is Tehran time. */
+export const CLINIC_TIME_ZONE = "Asia/Tehran";
+
+const tehranFormatter = new Intl.DateTimeFormat("en-US", {
+  timeZone: CLINIC_TIME_ZONE,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23",
+});
+
+export interface ClinicParts {
+  year: number;
+  month: number;
+  day: number;
+  hour: number;
+  minute: number;
+  second: number;
+}
+
+/** Calendar fields of an instant as seen in Tehran. */
+export function clinicParts(date: Date): ClinicParts {
+  const parts: Record<string, number> = {};
+  for (const p of tehranFormatter.formatToParts(date)) {
+    if (p.type !== "literal") parts[p.type] = Number(p.value);
+  }
+  return {
+    year: parts.year,
+    month: parts.month,
+    day: parts.day,
+    hour: parts.hour % 24,
+    minute: parts.minute,
+    second: parts.second,
+  };
+}
+
+/** Tehran offset (ms) at an instant: how far Tehran wall time is ahead of UTC. */
+function tehranOffsetMs(instant: Date): number {
+  const p = clinicParts(instant);
+  return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - instant.getTime();
+}
+
+/** Local date key "YYYY-MM-DD" for a Date (Tehran calendar date, never UTC). */
 export function dateKeyOf(date: Date): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, "0");
-  const d = String(date.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
+  const p = clinicParts(date);
+  const m = String(p.month).padStart(2, "0");
+  const d = String(p.day).padStart(2, "0");
+  return `${p.year}-${m}-${d}`;
+}
+
+/** Weekday (0 = Sunday) of a Date as seen in Tehran. */
+export function clinicWeekday(date: Date): number {
+  const p = clinicParts(date);
+  return new Date(Date.UTC(p.year, p.month - 1, p.day)).getUTCDay();
+}
+
+/** "HH:MM" wall-clock time of an instant as seen in Tehran. */
+export function timeKeyOf(date: Date): string {
+  const p = clinicParts(date);
+  return `${String(p.hour).padStart(2, "0")}:${String(p.minute).padStart(2, "0")}`;
 }
 
 /** Parse a "YYYY-MM-DD" date key back to a local Date at midnight. */
@@ -86,16 +151,33 @@ export function parseDateKey(key: string): Date | undefined {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key);
   if (!match) return undefined;
   const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
-  if (dateKeyOf(date) !== key) return undefined; // rejects e.g. 2026-02-31
+  // Compare the local calendar fields (not dateKeyOf — that reads the
+  // Tehran calendar, and a local midnight can fall on the Tehran
+  // previous day in far-eastern timezones).
+  if (
+    date.getFullYear() !== Number(match[1]) ||
+    date.getMonth() !== Number(match[2]) - 1 ||
+    date.getDate() !== Number(match[3])
+  ) {
+    return undefined; // rejects e.g. 2026-02-31
+  }
   return date;
 }
 
-/** A Date at a "HH:MM" time on the given local date. */
+/**
+ * The instant of a "HH:MM" time on the given date — the date's Tehran
+ * calendar day at that Tehran wall-clock time. The offset is read at
+ * the result as well as at the first guess, so a DST transition
+ * between the two cannot leave the instant an hour off (Iran has had
+ * no DST since 2022; this is belt-and-braces).
+ */
 export function slotDateTime(date: Date, time: string): Date {
   const [h, m] = time.split(":").map(Number);
-  const d = new Date(date);
-  d.setHours(h, m, 0, 0);
-  return d;
+  const p = clinicParts(date);
+  const guess = Date.UTC(p.year, p.month - 1, p.day, h, m, 0, 0);
+  const instant = guess - tehranOffsetMs(new Date(guess));
+  const refined = guess - tehranOffsetMs(new Date(instant));
+  return new Date(refined === instant ? instant : refined);
 }
 
 /** Add whole days to a date (local, DST-safe enough for day arithmetic). */
