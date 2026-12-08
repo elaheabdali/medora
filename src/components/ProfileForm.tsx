@@ -2,7 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Save } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -10,6 +10,7 @@ import { BLOOD_TYPES } from "@/lib/patient";
 import { Card } from "./ui/Card";
 import { Button } from "./ui/Button";
 import { FieldLabel, Input, Select } from "./ui/Field";
+import { JalaliDateInput } from "./JalaliDateInput";
 
 /**
  * Patient profile form (Phase 4): React Hook Form + Zod on the client,
@@ -48,9 +49,13 @@ const ERROR_KEYS = ["invalid_national_code", "invalid_birth_date", "invalid_inpu
 
 export function ProfileForm() {
   const t = useTranslations("Patient");
+  const locale = useLocale();
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  // Plain-state mirror of the birth-date form value for the Jalali
+  // picker (react-hook-form's watch() is not compiler-memoizable).
+  const [birthIso, setBirthIso] = useState("");
 
   const form = useForm<FormValues>({
     resolver: zodResolver(formSchema),
@@ -82,6 +87,7 @@ export function ProfileForm() {
           allergies: data.profile.allergies,
           medicalNotes: data.profile.medicalNotes,
         });
+        setBirthIso(data.profile.birthDate);
         setLoaded(true);
       })
       .catch(() => {
@@ -155,7 +161,26 @@ export function ProfileForm() {
           </div>
           <div>
             <FieldLabel htmlFor="pf-birth">{t("birthDate")}</FieldLabel>
-            <Input id="pf-birth" type="date" dir="ltr" {...form.register("birthDate")} />
+            {locale === "fa" ? (
+              <>
+                {/* Jalali day/month/year selects. The stored form value
+                    stays the ISO Gregorian key: the picker converts at
+                    the UI boundary only. The hidden registered input
+                    keeps the existing react-hook-form wiring (the field
+                    is still validated and submitted as birthDate). */}
+                <JalaliDateInput
+                  id="pf-birth"
+                  value={birthIso}
+                  onChange={(iso) => {
+                    setBirthIso(iso);
+                    form.setValue("birthDate", iso, { shouldDirty: true, shouldValidate: true });
+                  }}
+                />
+                <input type="hidden" {...form.register("birthDate")} />
+              </>
+            ) : (
+              <Input id="pf-birth" type="date" dir="ltr" {...form.register("birthDate")} />
+            )}
             {fieldError("birthDate")}
           </div>
           <div>

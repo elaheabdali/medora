@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { appointmentStore } from "./booking";
-import { addDays, dateKeyOf } from "./dates";
+import { addDays, dateKeyOf, jalaliToIso } from "./dates";
 import {
   MedicalDocumentStore,
   NotificationStore,
@@ -57,6 +57,13 @@ describe("profile validation + store", () => {
     const now = new Date(2026, 11, 6);
     expect(validateProfilePatch({ birthDate: "2999-01-01" }, now)).toBe("invalid_birth_date");
     expect(validateProfilePatch({ birthDate: "2026-02-31" }, now)).toBe("invalid_birth_date");
+  });
+  it("accepts a Jalali-picked birth date and rejects a future one", () => {
+    const now = new Date(2026, 11, 6);
+    // 27 Ordibehesht 1373 picked in the FA form converts to the seed's ISO key.
+    expect(validateProfilePatch({ birthDate: jalaliToIso(1373, 2, 27) ?? "" }, now)).toBeUndefined();
+    // 1 Farvardin 1450 is far in the future in either calendar.
+    expect(validateProfilePatch({ birthDate: jalaliToIso(1450, 1, 1) ?? "" }, now)).toBe("invalid_birth_date");
   });
   it("flags an unknown blood type and accepts a valid patch", () => {
     expect(validateProfilePatch({ bloodType: "X+" as never })).toBe("invalid_input");

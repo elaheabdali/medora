@@ -8,7 +8,7 @@ import type { AppLocale } from "@/i18n/routing";
  * product will behave for Iranian users in later phases (booking engine).
  */
 
-const JALALI_MONTHS_FA = [
+export const JALALI_MONTHS_FA = [
   "فروردین",
   "اردیبهشت",
   "خرداد",
@@ -125,6 +125,29 @@ export function fromJalaliParts(jy: number, jm: number, jd: number): Date {
 /** Number of days in a Jalali month (29–31). */
 export function jalaliMonthDays(jy: number, jm: number): number {
   return jalaaliMonthLength(jy, jm);
+}
+
+/**
+ * Jalali parts of a stored ISO Gregorian date key ("YYYY-MM-DD").
+ * Returns undefined for an empty or impossible key — the form treats
+ * that as "no date chosen" instead of guessing.
+ */
+export function isoToJalaliParts(iso: string): JalaliParts | undefined {
+  const date = parseDateKey(iso);
+  return date ? toJalaliParts(date) : undefined;
+}
+
+/**
+ * ISO Gregorian date key ("YYYY-MM-DD") for Jalali parts, or undefined
+ * when the parts are not a real Jalali date. jalaali-js itself rolls
+ * an out-of-range day into the next month (e.g. 1404-12-30 becomes
+ * 2026-03-21), so the day is checked against the month length first:
+ * 30 Esfand is only valid in a leap year.
+ */
+export function jalaliToIso(jy: number, jm: number, jd: number): string | undefined {
+  if (!Number.isInteger(jy) || !Number.isInteger(jm) || !Number.isInteger(jd)) return undefined;
+  if (jm < 1 || jm > 12 || jd < 1 || jd > jalaliMonthDays(jy, jm)) return undefined;
+  return dateKeyOf(fromJalaliParts(jy, jm, jd));
 }
 
 /** Localised month title: "آذر ۱۴۰۵" in FA, "December 2026" in EN. */
