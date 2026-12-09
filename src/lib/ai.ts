@@ -703,6 +703,29 @@ function durationChips(): { id: string; label: LocalizedText }[] {
 }
 
 /**
+ * Split the user's messages into triage episodes. A new episode starts
+ * whenever a message mentions a symptom (or a red flag); severity and
+ * duration answers attach to the current episode. Only the latest
+ * episode drives the next reply — otherwise one red-flag message
+ * earlier in the transcript would keep every later turn in emergency
+ * mode, and a new symptom after a completed triage would never be
+ * heard. The earlier emergency advice is not lost: it stays in the
+ * chat history rendered by the client, it is simply no longer the
+ * active episode.
+ */
+function currentEpisodeTexts(normalisedUserTexts: string[]): string[] {
+  let episode: string[] = [];
+  for (const text of normalisedUserTexts) {
+    if (findRedFlag([text]) || findSymptom([text])) {
+      episode = [text];
+    } else {
+      episode = [...episode, text];
+    }
+  }
+  return episode;
+}
+
+/**
  * One stateless triage turn: the client sends the whole transcript and
  * gets the next assistant reply. The flow is a fixed decision tree —
  * red flag → symptom → severity → duration → recommendation — so the
@@ -716,7 +739,11 @@ export function runTriage(input: TriageInput): TriageReply {
     .map((m) => normalizeText(m.text))
     .filter(Boolean);
 
-  const redFlag = findRedFlag(userTexts);
+  // Only the latest episode is evaluated: a new symptom after an
+  // emergency alert (or after a completed triage) starts fresh.
+  const episodeTexts = currentEpisodeTexts(userTexts);
+
+  const redFlag = findRedFlag(episodeTexts);
   if (redFlag) {
     return {
       text: l(
@@ -729,7 +756,7 @@ export function runTriage(input: TriageInput): TriageReply {
     };
   }
 
-  const symptom = findSymptom(userTexts);
+  const symptom = findSymptom(episodeTexts);
   if (!symptom) {
     return {
       text: l(
@@ -742,7 +769,7 @@ export function runTriage(input: TriageInput): TriageReply {
     };
   }
 
-  const severity = findSeverity(userTexts);
+  const severity = findSeverity(episodeTexts);
   if (!severity) {
     return {
       text: l(
@@ -755,7 +782,7 @@ export function runTriage(input: TriageInput): TriageReply {
     };
   }
 
-  const duration = findDuration(userTexts);
+  const duration = findDuration(episodeTexts);
   if (!duration) {
     return {
       text: l("از کی این مشکل را دارید؟", "How long have you had this problem?"),

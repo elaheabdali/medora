@@ -144,6 +144,62 @@ describe("triage red flags", () => {
   });
 });
 
+describe("triage episodes", () => {
+  it("a new symptom after an emergency alert resumes the normal flow", () => {
+    const afterEmergency = runTriage({
+      messages: [user("درد قفسه\u200Cی سینه دارم")],
+      locale: "fa",
+      now: NOW,
+    });
+    expect(afterEmergency.redFlag).toBe(true);
+
+    // The same conversation, one more message: the headache must be
+    // evaluated on its own, not swallowed by the earlier red flag.
+    const afterHeadache = runTriage({
+      messages: [user("درد قفسه\u200Cی سینه دارم"), user("سردرد دارم")],
+      locale: "fa",
+      now: NOW,
+    });
+    expect(afterHeadache.redFlag).toBe(false);
+    expect(afterHeadache.done).toBe(false);
+    expect(afterHeadache.chips.map((c) => c.id)).toEqual(["mild", "moderate", "severe"]);
+
+    const done = runTriage({
+      messages: [user("درد قفسه\u200Cی سینه دارم"), user("سردرد دارم"), user("متوسط"), user("چند روز است")],
+      locale: "fa",
+      now: NOW,
+    });
+    expect(done.done).toBe(true);
+    expect(done.redFlag).toBe(false);
+    expect(done.result?.symptomId).toBe("headache");
+    expect(done.result?.specialtyId).toBe("internal");
+  });
+
+  it("a red flag after a normal flow triggers the emergency alert again", () => {
+    const reply = runTriage({
+      messages: [user("سردرد دارم"), user("متوسط"), user("چند روز است"), user("درد قفسه سینه دارم")],
+      locale: "fa",
+      now: NOW,
+    });
+    expect(reply.redFlag).toBe(true);
+    expect(reply.done).toBe(true);
+    expect(reply.result).toBeUndefined();
+    expect(reply.text.fa).toContain("اورژانس");
+  });
+
+  it("a new symptom after a completed triage starts a fresh episode", () => {
+    const reply = runTriage({
+      messages: [user("سردرد دارم"), user("متوسط"), user("چند روز است"), user("دندان‌درد دارم")],
+      locale: "fa",
+      now: NOW,
+    });
+    expect(reply.redFlag).toBe(false);
+    expect(reply.done).toBe(false);
+    expect(reply.chips.map((c) => c.id)).toEqual(["mild", "moderate", "severe"]);
+    expect(reply.text.fa).toContain("دندان‌درد");
+  });
+});
+
 describe("combineUrgency", () => {
   it("severe upgrades routine to soon and soon to urgent", () => {
     expect(combineUrgency("routine", "severe")).toBe("soon");

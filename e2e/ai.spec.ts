@@ -68,6 +68,26 @@ test.describe("triage chat", () => {
     await expect(page.getByText("اورژانس (۱۱۵)")).toBeVisible();
     await expect(page.getByRole("link", { name: "رزرو نوبت" })).toHaveCount(0);
   });
+
+  test("a new symptom after an emergency alert resumes the normal flow", async ({ page }) => {
+    await page.goto("/fa/panel/patient");
+    await page.getByRole("button", { name: "شروع دوباره", exact: true }).click();
+    // Emergency first: the ZWNJ spelling of chest pain.
+    await page.getByLabel("علائم خود را بنویسید…").fill("درد قفسه‌ی سینه دارم");
+    await page.getByRole("button", { name: "ارسال", exact: true }).click();
+    await expect(page.getByText("وضعیت اورژانسی", { exact: true })).toBeVisible();
+    // Then a routine symptom in the SAME conversation: it must be
+    // evaluated on its own instead of staying stuck in emergency mode.
+    // The earlier emergency banner stays visible in the history.
+    await page.getByLabel("علائم خود را بنویسید…").fill("سردرد دارم");
+    await page.getByRole("button", { name: "ارسال", exact: true }).click();
+    await expect(page.getByText("شدت آن چقدر است؟")).toBeVisible();
+    await page.getByRole("button", { name: "متوسط", exact: true }).click();
+    await expect(page.getByText("از کی این مشکل را دارید؟")).toBeVisible();
+    await page.getByRole("button", { name: "چند روز است", exact: true }).click();
+    await expect(page.getByText("داخلی").first()).toBeVisible();
+    await expect(page.getByRole("link", { name: "رزرو نوبت" }).first()).toBeVisible();
+  });
 });
 
 test.describe("AI visit summary", () => {

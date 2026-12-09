@@ -506,16 +506,20 @@ npm run start      # production server
 
 ## Verification (Phase 9, measured)
 
-- Unit tests: **267 passed / 267** (Vitest, 20 files) — including
+- Unit tests: **270 passed / 270** (Vitest, 20 files) — including
   9 regression tests making triage matching ZWNJ/ZWJ-insensitive
-  (ezafe, split single-word symptoms, Arabic Yeh variants).
+  (ezafe, split single-word symptoms, Arabic Yeh variants) and
+  3 episode tests: a new symptom after an emergency alert resumes
+  the normal flow, a red flag after a normal flow alerts again,
+  and a new symptom after a completed triage starts fresh.
 - `npm run typecheck` — clean. `npm run lint` — zero errors.
 - Production build — passes.
-- Playwright E2E: **19 passed / 19** (Chromium) — the 15 Phase 8
-  tests plus 4 Phase 9 tests: smart suggestions rank the dentist
+- Playwright E2E: **20 passed / 20** (Chromium) — the 15 Phase 8
+  tests plus 5 Phase 9 tests: smart suggestions rank the dentist
   first for a toothache with reasons, the triage chat walks
   symptom → severity → duration to a specialty and doctors, a
   red-flag symptom shows emergency advice and no booking link,
+  a new symptom after an emergency alert resumes the normal flow,
   and a doctor previews + saves an AI summary that the patient
   then reads in their medical record.
 - Neon: migration `0003_ai_summaries` applied (`prisma migrate
