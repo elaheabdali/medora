@@ -15,6 +15,7 @@ import {
   validateDocument,
   validateNationalCode,
   validateProfilePatch,
+  VISIT_APPOINTMENT_ID,
   type PatientProfile,
 } from "./patient";
 import { ensureUpcomingReminder, notifyAppointmentEvent } from "./patient-seed";
@@ -332,5 +333,13 @@ describe("upcoming appointments — Tehran-anchored", () => {
     // Once the slot passes, even a booked visit is past.
     expect(isUpcomingAppointment(view("09:00"), at("09:00"))).toBe(false);
     expect(isUpcomingAppointment(view("09:00"), at("08:59"))).toBe(true);
+    // The demo visit seed is a room fixture, not a booking — it never
+    // counts as upcoming, even with a future slot.
+    expect(
+      isUpcomingAppointment(
+        { id: VISIT_APPOINTMENT_ID, date: DAY, time: "16:07", status: "booked" },
+        at("08:00"),
+      ),
+    ).toBe(false);
   });
 });

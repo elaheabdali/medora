@@ -72,16 +72,12 @@ export function upcomingAppointments<T extends UpcomingAppointmentInput>(
   now: Date = new Date(),
 ): T[] {
   return appointments
-    // The demo visit seed (see VISIT_APPOINTMENT_ID) is a room fixture
-    // the panel re-seeds on every render, ~5 minutes ahead — without
-    // this it inflates the dashboard count (a phantom third upcoming
-    // appointment) and poses as the patient's next visit.
-    .filter((a) => a.id !== VISIT_APPOINTMENT_ID)
     .filter((a) => a.status === "booked")
-    .filter((a) => {
-      const when = appointmentInstant(a);
-      return when ? when.getTime() > now.getTime() : false;
-    })
+    // The demo visit seed is excluded by isUpcomingAppointment()
+    // (see below): it is a room fixture, not a booking the patient
+    // made, so it must never count as an upcoming appointment — in
+    // the dashboard or in the appointments tab's Upcoming filter.
+    .filter((a) => isUpcomingAppointment(a, now))
     .sort((a, b) => (appointmentInstant(a)?.getTime() ?? 0) - (appointmentInstant(b)?.getTime() ?? 0));
 }
 
@@ -105,8 +101,15 @@ export function isPastAppointment(a: UpcomingAppointmentInput, now: Date = new D
  * checked in — and its Tehran slot has not passed yet. A cancelled or
  * completed visit is past even when its slot is still in the future,
  * and a bad date key counts as past, matching isPastAppointment().
+ * The demo visit seed (see VISIT_APPOINTMENT_ID) never counts: it is
+ * a room fixture the panel re-seeds on every render, ~5 minutes
+ * ahead, and without this it inflates the upcoming count (a phantom
+ * third upcoming appointment) and poses as the patient's next visit.
+ * The exclusion lives here alone so the dashboard count and the
+ * appointments tab's Upcoming count can never disagree again.
  */
 export function isUpcomingAppointment(a: UpcomingAppointmentInput, now: Date = new Date()): boolean {
+  if (a.id === VISIT_APPOINTMENT_ID) return false;
   if (a.status !== "booked" && a.status !== "checked_in") return false;
   return !isPastAppointment(a, now);
 }

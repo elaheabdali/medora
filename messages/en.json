@@ -192,7 +192,7 @@
     "backToSite": "Back to site",
     "findDoctors": "Find a doctor",
     "shellNote": "Panels are live: each role sees only its own scope, enforced on the server.",
-    "patientNote": "Your next appointment, live notifications, visit history, medical record and profile are all below — everything is scoped to you alone.",
+    "patientNote": "Your next appointment, live notifications, visit history, medical record and profile are organised in the tabs below — everything is scoped to you alone.",
     "doctorNote": "Your queue, patients and working hours are below — everything is scoped to you and your clinic only.",
     "clinicNote": "Reception queue, check-in, doctor management and clinic settings are below — scoped to your clinic only.",
     "adminNote": "Platform-wide view across all tenants. Clinic subscriptions and billing arrive in Phase 6; tenant management builds on this shell."

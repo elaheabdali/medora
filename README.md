@@ -564,7 +564,7 @@ npm run start      # production server
 
 ## Verification (Phase 11, measured)
 
-- Unit tests: **362 passed / 362** (Vitest, 27 files) — including
+- Unit tests: **363 passed / 363** (Vitest, 27 files) — including
   8 review-eligibility tests (own completed visit only, one per
   visit, rating 1–5, comment ≤ 500 chars, and a live aggregate
   computed from real review rows only),

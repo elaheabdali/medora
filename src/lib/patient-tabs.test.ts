@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseDateKey, slotDateTime } from "./dates";
+import { upcomingAppointments, VISIT_APPOINTMENT_ID } from "./patient";
 import { filterAppointments, filterNotifications, resolvePatientTab } from "./patient-tabs";
 
 describe("resolvePatientTab", () => {
@@ -44,6 +45,20 @@ describe("filterAppointments (Upcoming / Past)", () => {
     const list = [view("09:00"), view("17:30")];
     expect(filterAppointments(list, "upcoming", at("15:58")).map((a) => a.time)).toEqual(["17:30"]);
     expect(filterAppointments(list, "past", at("15:58")).map((a) => a.time)).toEqual(["09:00"]);
+  });
+
+  it("the Upcoming count agrees with the dashboard count when the seed visit is present", () => {
+    // Live Dec 9 case: the dashboard said 2 upcoming while the tab
+    // counted 3 — the extra one was the demo visit seed, which the
+    // dashboard excludes but the tab filter counted.
+    const list = [view("09:00"), view("13:00"), { ...view("16:07"), id: VISIT_APPOINTMENT_ID }];
+    expect(filterAppointments(list, "upcoming", at("08:00")).map((a) => a.time)).toEqual([
+      "09:00",
+      "13:00",
+    ]);
+    expect(filterAppointments(list, "upcoming", at("08:00"))).toHaveLength(
+      upcomingAppointments(list, at("08:00")).length,
+    );
   });
 });
 
