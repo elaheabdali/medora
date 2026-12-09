@@ -79,12 +79,16 @@ test.describe("discovery and booking", () => {
     // link must still be there: the fix hides it only once the room is
     // closed, never for a visit that has not happened yet.
     await page.goto("/fa/panel/patient");
+    // Phase 11: the panel is tabbed — the list lives in the
+    // appointments tab, not on the landing view.
+    await page.getByRole("tab", { name: "نوبت‌های من" }).click();
     const card = page.locator("li", { hasText: "پرداخت حق ویزیت" }).first();
     await expect(card.getByRole("link", { name: "ورود به ویزیت" })).toBeVisible();
   });
 
   test("patient pays the visit fee through the mock gateway", async ({ page }) => {
     await page.goto("/fa/panel/patient");
+    await page.getByRole("tab", { name: "نوبت‌های من" }).click();
     // The fresh booking is the only unpaid appointment.
     await page.getByRole("button", { name: "پرداخت حق ویزیت" }).first().click();
     await expect(page).toHaveURL(/\/fa\/pay\//);

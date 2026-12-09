@@ -45,6 +45,7 @@ test.describe("triage chat", () => {
 
   test("walks symptom → severity → duration to a specialty and doctors", async ({ page }) => {
     await page.goto("/fa/panel/patient");
+    await page.getByRole("tab", { name: "تریاژ" }).click();
     await expect(page.getByText("دستیار هوشمند مدورا")).toBeVisible();
     await expect(page.getByText("این گفتگو تشخیص پزشکی نیست")).toBeVisible();
 
@@ -61,6 +62,7 @@ test.describe("triage chat", () => {
 
   test("a red-flag symptom shows emergency advice, never a booking", async ({ page }) => {
     await page.goto("/fa/panel/patient");
+    await page.getByRole("tab", { name: "تریاژ" }).click();
     await page.getByRole("button", { name: "شروع دوباره", exact: true }).click();
     await page.getByLabel("علائم خود را بنویسید…").fill("درد قفسه سینه دارم");
     await page.getByRole("button", { name: "ارسال", exact: true }).click();
@@ -71,6 +73,7 @@ test.describe("triage chat", () => {
 
   test("a new symptom after an emergency alert resumes the normal flow", async ({ page }) => {
     await page.goto("/fa/panel/patient");
+    await page.getByRole("tab", { name: "تریاژ" }).click();
     await page.getByRole("button", { name: "شروع دوباره", exact: true }).click();
     // Emergency first: the ZWNJ spelling of chest pain.
     await page.getByLabel("علائم خود را بنویسید…").fill("درد قفسه‌ی سینه دارم");
@@ -148,6 +151,7 @@ test.describe("AI visit summary", () => {
 
       // Patient: the summary is in the medical record next to the visit.
       await patientPage.goto("/fa/panel/patient");
+      await patientPage.getByRole("tab", { name: "پرونده پزشکی" }).click();
       await expect(patientPage.getByRole("heading", { name: "سوابق ویزیت" })).toBeVisible();
       await expect(patientPage.getByText("بیمار از تپش قلب شکایت دارد").first()).toBeVisible();
       await expect(patientPage.getByText("خلاصه هوشمند ویزیت").first()).toBeVisible();

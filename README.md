@@ -562,9 +562,9 @@ npm run build      # production build
 npm run start      # production server
 ```
 
-## Verification (Phase 10, measured)
+## Verification (Phase 11, measured)
 
-- Unit tests: **353 passed / 353** (Vitest, 26 files) — including
+- Unit tests: **362 passed / 362** (Vitest, 27 files) — including
   8 review-eligibility tests (own completed visit only, one per
   visit, rating 1–5, comment ≤ 500 chars, and a live aggregate
   computed from real review rows only),
@@ -596,10 +596,14 @@ npm run start      # production server
   longer claims the visit was completed or cancelled), the
   appointments list carries the room window and hides the join
   link for a closed room (an in-progress room still reports open
-  past the slot end).
+  past the slot end). Patient-panel tabs: tab resolution (an
+  explicit `?tab=` wins, a payment return opens the appointments
+  tab, anything else opens the dashboard), the Upcoming / Past
+  appointment split (booked or checked-in and ahead, nothing
+  else), and the All / Unread / Read notification split.
 - `npm run typecheck` — clean. `npm run lint` — zero errors.
 - Production build — passes.
-- Playwright E2E: **35 passed / 35** (Chromium, including the 3
+- Playwright E2E: **42 passed / 42** (Chromium, including the 3
   auth-setup logins) — the 20 from Phases 8–9 plus 13 Phase 10
   tests: a patient rates a completed visit in "My appointments"
   and the review appears on the doctor page with the verified
@@ -624,7 +628,14 @@ npm run start      # production server
   Closed-room polish: a completed visit's room page says the
   appointment is resolved (not that its time passed), and a
   freshly booked future visit still shows its join link in
-  "My appointments" (window "before" keeps the link).
+  "My appointments" (window "before" keeps the link). Phase 11
+  tabs: switching tabs shows only that section and the active tab
+  survives reload via `?tab=`; every tab renders its section; the
+  appointments filter hides completed visits under Upcoming and
+  shows them under Past; the notification filter counts agree
+  with the API list; mark-all-read clears the unread filter; the
+  dashboard "view all" jumps to the notifications tab; and the
+  reviews tab lists the review from Phase 10.
 - Neon: migration `0004_reviews_waitlist` applied (`prisma migrate
   deploy` through the tunnel); `prisma migrate status` reports the
   schema up to date (4 migrations); both new tables exist and are

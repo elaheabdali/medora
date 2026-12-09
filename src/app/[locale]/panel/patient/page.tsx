@@ -1,11 +1,6 @@
 import { getTranslations, setRequestLocale } from "next-intl/server";
-import { AiTriageChat } from "@/components/AiTriageChat";
-import { MedicalRecord } from "@/components/MedicalRecord";
-import { MyAppointments } from "@/components/MyAppointments";
-import { NotificationsFeed } from "@/components/NotificationsFeed";
 import { PanelShell } from "@/components/PanelShell";
-import { PatientDashboard } from "@/components/PatientDashboard";
-import { ProfileForm } from "@/components/ProfileForm";
+import { PatientPanelTabs } from "@/components/PatientPanelTabs";
 import { Card } from "@/components/ui/Card";
 import { ButtonLink } from "@/components/ui/Button";
 import { findUserById } from "@/lib/users";
@@ -41,12 +36,7 @@ export default async function PatientPanelPage({ params }: { params: Promise<{ l
           <span dir="ltr">{user.phone}</span>
         </p>
       </Card>
-      <PatientDashboard />
-      <AiTriageChat />
-      <NotificationsFeed />
-      <MyAppointments />
-      <MedicalRecord />
-      <ProfileForm />
+      <PatientPanelTabs />
     </PanelShell>
   );
 }

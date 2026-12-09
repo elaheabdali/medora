@@ -99,6 +99,18 @@ export function isPastAppointment(a: UpcomingAppointmentInput, now: Date = new D
   return when ? when.getTime() <= now.getTime() : true;
 }
 
+/**
+ * Whether an appointment counts as "upcoming" for the patient panel's
+ * Upcoming / Past filter (Phase 11): still actionable — booked or
+ * checked in — and its Tehran slot has not passed yet. A cancelled or
+ * completed visit is past even when its slot is still in the future,
+ * and a bad date key counts as past, matching isPastAppointment().
+ */
+export function isUpcomingAppointment(a: UpcomingAppointmentInput, now: Date = new Date()): boolean {
+  if (a.status !== "booked" && a.status !== "checked_in") return false;
+  return !isPastAppointment(a, now);
+}
+
 /* ------------------------------------------------------------------ */
 /* Iranian national code (کد ملی) checksum — same algorithm as Qestino */
 /* ------------------------------------------------------------------ */

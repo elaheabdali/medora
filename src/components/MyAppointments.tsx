@@ -7,11 +7,11 @@ import { useCallback, useEffect, useState } from "react";
 import { isPayableAppointment } from "@/lib/booking";
 import { dateKeyOf, formatDate, formatTime, formatWeekday, parseDateKey } from "@/lib/dates";
 import { isPastAppointment } from "@/lib/patient";
+import { filterAppointments, type AppointmentFilter } from "@/lib/patient-tabs";
 import { Badge, Card } from "./ui/Card";
 import { Button, ButtonLink } from "./ui/Button";
 import { EmptyState } from "./EmptyState";
 import { ReviewForm } from "./DoctorReviews";
-import { WaitlistSection } from "./WaitlistSection";
 
 /**
  * My appointments (Phase 3 booking surface inside the patient panel).
@@ -80,6 +80,7 @@ export function MyAppointments() {
   const tb = useTranslations("Billing");
   const tr = useTranslations("Reviews");
   const tv = useTranslations("Visit");
+  const tp = useTranslations("Patient");
   const locale = useLocale();
   const loc = locale as "fa" | "en";
   const searchParams = useSearchParams();
@@ -88,6 +89,14 @@ export function MyAppointments() {
   const [appointments, setAppointments] = useState<AppointmentView[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState(false);
+
+  // Phase 11: Upcoming / Past filter — past visits (completed,
+  // cancelled, or simply over) used to push the actionable bookings
+  // far down the list; upcoming is the default view.
+  const [filter, setFilter] = useState<AppointmentFilter>("upcoming");
+  const upcomingCount = appointments ? filterAppointments(appointments, "upcoming").length : 0;
+  const pastCount = appointments ? filterAppointments(appointments, "past").length : 0;
+  const visible = appointments === null ? null : filterAppointments(appointments, filter);
 
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -306,9 +315,25 @@ export function MyAppointments() {
   }
 
   return (
-    <>
-      <Card className="mt-5 p-6">
-        <h2 className="text-lg font-black">{t("myTitle")}</h2>
+    <Card className="mt-5 p-6">
+      <h2 className="text-lg font-black">{t("myTitle")}</h2>
+      <div className="mt-3 flex gap-1.5" role="group" aria-label={t("myTitle")}>
+        {(["upcoming", "past"] as const).map((f) => (
+          <button
+            key={f}
+            type="button"
+            aria-pressed={filter === f}
+            onClick={() => setFilter(f)}
+            className={`rounded-full border px-3 py-1.5 text-sm font-bold transition ${
+              filter === f
+                ? "border-primary bg-primary text-primary-foreground"
+                : "border-border bg-surface text-muted hover:border-primary hover:text-foreground"
+            }`}
+          >
+            {tp(f === "upcoming" ? "filterUpcoming" : "filterPast")} · {f === "upcoming" ? upcomingCount : pastCount}
+          </button>
+        ))}
+      </div>
       {notice && (
         <p className="mt-3 flex items-center gap-2 rounded-xl bg-primary-muted px-3 py-2 text-sm font-bold text-primary">
           <CheckCircle2 className="h-4 w-4" />
@@ -325,7 +350,7 @@ export function MyAppointments() {
         <p className="mt-3 text-sm text-danger">{tb("paymentFailed")}</p>
       )}
       {error && <p className="mt-3 text-sm text-danger">{error}</p>}
-      {appointments.length === 0 ? (
+      {visible !== null && visible.length === 0 ? (
         <div className="mt-4">
           <EmptyState
             icon={<CalendarX className="h-6 w-6" />}
@@ -338,8 +363,8 @@ export function MyAppointments() {
           />
         </div>
       ) : (
-        <ul className="mt-4 space-y-3">
-          {appointments.map((a) => {
+        <ul className="mt-3 space-y-2">
+          {(visible ?? []).map((a) => {
             const day = parseDateKey(a.date);
             const past = isPast(a);
             const actionable = a.status === "booked" && !past;
@@ -356,7 +381,7 @@ export function MyAppointments() {
               (a.status === "booked" || a.status === "checked_in") &&
               a.roomWindow !== "closed";
             return (
-              <li key={a.id} className="rounded-2xl border border-border bg-background p-4">
+              <li key={a.id} className="rounded-2xl border border-border bg-background p-3.5">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <p className="font-extrabold">{a.doctorName[loc]}</p>
@@ -512,6 +537,5 @@ export function MyAppointments() {
         </ul>
       )}
     </Card>
-    <WaitlistSection />
-  </>);
+  );
 }

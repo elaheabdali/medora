@@ -10,6 +10,7 @@ import {
   dataUrlByteSize,
   formatSseEvent,
   isPastAppointment,
+  isUpcomingAppointment,
   upcomingAppointments,
   validateDocument,
   validateNationalCode,
@@ -310,5 +311,26 @@ describe("upcoming appointments — Tehran-anchored", () => {
     expect(isPastAppointment(view("11:00"), at("11:00"))).toBe(true);
     // A bad date key stays past, as before — it hides the actions.
     expect(isPastAppointment({ date: "not-a-date", time: "11:00", status: "booked" }, at("15:58"))).toBe(true);
+  });
+
+  it("isUpcomingAppointment: booked/checked-in and ahead, nothing else (appointments filter)", () => {
+    // Phase 11: the Upcoming / Past filter is this predicate. A
+    // cancelled or completed visit is past even when its slot is
+    // still ahead; a checked-in visit still counts as upcoming.
+    const list = [
+      view("09:00"),
+      { ...view("10:00"), status: "checked_in" },
+      view("11:00", "cancelled"),
+      view("12:00", "completed"),
+      view("13:00"),
+    ];
+    expect(list.filter((a) => isUpcomingAppointment(a, at("08:00"))).map((a) => a.time)).toEqual([
+      "09:00",
+      "10:00",
+      "13:00",
+    ]);
+    // Once the slot passes, even a booked visit is past.
+    expect(isUpcomingAppointment(view("09:00"), at("09:00"))).toBe(false);
+    expect(isUpcomingAppointment(view("09:00"), at("08:59"))).toBe(true);
   });
 });

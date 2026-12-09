@@ -3,6 +3,7 @@
 import { Bell, CheckCheck } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { filterNotifications, type NotificationFilter } from "@/lib/patient-tabs";
 import { Badge, Card } from "./ui/Card";
 import { Button } from "./ui/Button";
 
@@ -36,7 +37,13 @@ export function NotificationsFeed() {
   const [live, setLive] = useState(false);
   const sourceRef = useRef<EventSource | null>(null);
 
+  // Phase 11: All / Unread / Read filter — the unread items used to
+  // drown in the full feed. "All" stays the default so nothing is
+  // hidden on first open.
+  const [filter, setFilter] = useState<NotificationFilter>("all");
   const unread = items?.filter((n) => !n.read).length ?? 0;
+  const readCount = items?.filter((n) => n.read).length ?? 0;
+  const visible = items === null ? null : filterNotifications(items, filter);
 
   const load = useCallback(async () => {
     try {
@@ -130,16 +137,36 @@ export function NotificationsFeed() {
           )}
         </div>
       </div>
+      <div className="mt-3 flex flex-wrap gap-1.5" role="group" aria-label={t("notificationsTitle")}>
+        {(["all", "unread", "read"] as const).map((f) => (
+          <button
+            key={f}
+            type="button"
+            aria-pressed={filter === f}
+            onClick={() => setFilter(f)}
+            className={`rounded-full border px-3 py-1.5 text-sm font-bold transition ${
+              filter === f
+                ? "border-primary bg-primary text-primary-foreground"
+                : "border-border bg-surface text-muted hover:border-primary hover:text-foreground"
+            }`}
+          >
+            {t(f === "all" ? "filterAll" : f === "unread" ? "filterUnread" : "filterRead")} ·{" "}
+            {f === "all" ? (items?.length ?? 0) : f === "unread" ? unread : readCount}
+          </button>
+        ))}
+      </div>
       {items === null ? (
         <p className="mt-2 text-sm text-muted">{t("loading")}</p>
       ) : items.length === 0 ? (
         <p className="mt-3 leading-7 text-muted">{t("notificationsEmpty")}</p>
+      ) : visible !== null && visible.length === 0 ? (
+        <p className="mt-3 leading-7 text-muted">{t("notificationsEmpty")}</p>
       ) : (
-        <ul className="mt-4 space-y-2">
-          {items.map((n) => (
+        <ul className="mt-3 space-y-2">
+          {(visible ?? []).map((n) => (
             <li
               key={n.id}
-              className={`rounded-2xl border p-3.5 ${n.read ? "border-border bg-background" : "border-primary/40 bg-primary-muted/40"}`}
+              className={`rounded-2xl border p-3 ${n.read ? "border-border bg-background" : "border-primary/40 bg-primary-muted/40"}`}
             >
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>

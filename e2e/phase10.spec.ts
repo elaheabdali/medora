@@ -66,6 +66,10 @@ test.describe("verified reviews", () => {
 
   test("a patient rates a completed visit and it appears on the doctor page", async ({ page }) => {
     await page.goto("/fa/panel/patient");
+    // Phase 11: the panel is tabbed and the list defaults to
+    // upcoming — the completed visit lives under the Past filter.
+    await page.getByRole("tab", { name: "نوبت‌های من" }).click();
+    await page.getByRole("button", { name: /^گذشته ·/ }).click();
     // The seeded completed visit with Dr. Sara is in "My appointments"
     // (the list is sorted by date, so the past history visit is the
     // first Sara card — the duplicate test below depends on it).
@@ -213,6 +217,8 @@ test.describe("waitlist", () => {
       expect(feedBody.notifications.some((n) => n.type === "waitlist_slot_open")).toBeTruthy();
 
       await page2.goto("/fa/panel/patient");
+      // Phase 11: the panel is tabbed — the waitlist lives in its own tab.
+      await page2.getByRole("tab", { name: "فهرست انتظار" }).click();
       await expect(page2.getByText("فهرست انتظار من")).toBeVisible();
       await expect(page2.getByText("نوبت باز شد — همین حالا رزرو کنید")).toBeVisible();
       await expect(page2.getByRole("link", { name: "رزرو نوبت" }).first()).toBeVisible();
