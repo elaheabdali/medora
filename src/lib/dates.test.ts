@@ -10,6 +10,7 @@ import {
   slotDateTime,
   timeKeyOf,
   toFaDigits,
+  weekdayOfKey,
 } from "./dates";
 
 describe("clinic timezone anchor (Asia/Tehran)", () => {
@@ -36,6 +37,13 @@ describe("clinic timezone anchor (Asia/Tehran)", () => {
     expect(clinicWeekday(new Date(Date.UTC(2026, 11, 5, 6, 30)))).toBe(6);
     // 21:00 UTC on Friday Dec 4 is 00:30 Tehran on Saturday Dec 5.
     expect(clinicWeekday(new Date(Date.UTC(2026, 11, 4, 21, 0)))).toBe(6);
+  });
+
+  it("weekdayOfKey reads the weekday of a date key without any timezone", () => {
+    expect(weekdayOfKey("2026-12-05")).toBe(6); // Saturday
+    expect(weekdayOfKey("2026-12-08")).toBe(2); // Tuesday
+    expect(weekdayOfKey("2026-02-31")).toBeUndefined();
+    expect(weekdayOfKey("not-a-date")).toBeUndefined();
   });
 });
 

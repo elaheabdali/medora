@@ -1,4 +1,5 @@
-import { parseDateKey, slotDateTime } from "./dates";
+import { parseDateKey, slotDateTime, weekdayOfKey } from "./dates";
+import { getDoctor } from "./seed";
 import type { Appointment } from "./booking";
 import type { User } from "./users";
 
@@ -30,11 +31,14 @@ import type { User } from "./users";
  * Leaving is presence, not lifecycle: it never ends the visit.
  *
  * Join window: the room opens JOIN_EARLY_MINUTES before the slot start
- * and stays open until the appointment is completed or cancelled
- * (the appointment lifecycle, owned by the booking/staff layers, is
- * what closes a room — ending the call does NOT complete the visit;
- * the doctor completes it, with the prescription, through the Phase 5
- * path, offered right on the room's end screen).
+ * and stays open until the slot ends (start + the doctor's slot length
+ * for that weekday). A visit that already started stays enterable past
+ * the slot end — the window gates *starting* a visit, not reconnecting
+ * to one in progress. The appointment lifecycle (completed/cancelled,
+ * owned by the booking/staff layers) closes the room regardless;
+ * ending the call does NOT complete the visit; the doctor completes
+ * it, with the prescription, through the Phase 5 path, offered right
+ * on the room's end screen.
  *
  * Video is SIMULATED, honestly labelled in the UI ("Simulated demo
  * call"): there is no WebRTC and no media server in this phase. What
@@ -51,6 +55,28 @@ import type { User } from "./users";
 
 export const JOIN_EARLY_MINUTES = 15;
 export const MAX_CHAT_CHARS = 1000;
+
+/**
+ * Fallback slot length (minutes) when the doctor's schedule for the
+ * appointment's weekday cannot be resolved (unknown doctor, day off,
+ * bad date key). 30 matches the seed and the default weekly schedule
+ * (see lib/schedule.ts `defaultWeeklySchedule`).
+ */
+export const DEFAULT_SLOT_MINUTES = 30;
+
+/**
+ * The slot length of the appointment's doctor on the appointment's
+ * weekday — the real duration of the visit. Falls back to
+ * DEFAULT_SLOT_MINUTES when it cannot be resolved.
+ */
+export function slotMinutesFor(appointment: Appointment): number {
+  const weekday = weekdayOfKey(appointment.dateKey);
+  const schedule =
+    weekday === undefined
+      ? undefined
+      : getDoctor(appointment.doctorId)?.weeklySchedule.find((s) => s.weekday === weekday);
+  return schedule?.slotMinutes ?? DEFAULT_SLOT_MINUTES;
+}
 
 export type RoomStatus = "scheduled" | "waiting" | "live" | "ended";
 export type RoomSide = "patient" | "doctor";
@@ -155,16 +181,28 @@ export function assertOnline(appointment: Appointment): void {
 
 /**
  * Where is the appointment in its join window?
- * - closed: the visit lifecycle already resolved it (completed/cancelled);
+ * - closed: the visit lifecycle already resolved it (completed/cancelled),
+ *   or the slot has ended;
  * - before: the slot starts more than JOIN_EARLY_MINUTES from now;
- * - open: inside the window (and still booked/checked_in).
+ * - open: from JOIN_EARLY_MINUTES before the slot start until the slot
+ *   ends (start + `slotMinutes`, the doctor's slot length for that
+ *   weekday — resolved from the doctor's schedule when omitted).
+ * Slot times are Tehran wall-clock times (see lib/dates.ts).
  */
-export function roomWindow(appointment: Appointment, now: Date = new Date()): RoomWindow {
+export function roomWindow(
+  appointment: Appointment,
+  now: Date = new Date(),
+  slotMinutes: number = slotMinutesFor(appointment),
+): RoomWindow {
   if (appointment.status === "completed" || appointment.status === "cancelled") return "closed";
   const day = parseDateKey(appointment.dateKey);
   if (!day) return "closed";
-  const opensAt = slotDateTime(day, appointment.time).getTime() - JOIN_EARLY_MINUTES * 60_000;
-  return now.getTime() >= opensAt ? "open" : "before";
+  const start = slotDateTime(day, appointment.time).getTime();
+  const opensAt = start - JOIN_EARLY_MINUTES * 60_000;
+  const endsAt = start + slotMinutes * 60_000;
+  if (now.getTime() < opensAt) return "before";
+  if (now.getTime() > endsAt) return "closed";
+  return "open";
 }
 
 /** Validate chat text; returns the trimmed text or throws invalid_message. */
@@ -248,22 +286,41 @@ export class VisitRoomStore {
 
   /**
    * Join the room on one side. The window is enforced here (not just in
-   * the UI): before the window → `too_early`; a resolved appointment →
-   * `wrong_state`. Re-joining with the same side is an idempotent
+   * the UI): before the window → `too_early`; a resolved appointment or
+   * a slot that already ended → `wrong_state`. A visit that already
+   * started (waiting/live) stays joinable past the slot end, so a
+   * dropped party can reconnect and a long call is never cut off
+   * mid-visit — but only while the appointment is still open: once it
+   * is completed or cancelled the lifecycle closes the room regardless
+   * of room state. Re-joining with the same side is an idempotent
    * reconnect. Returns the room and whether THIS join took it live, so
    * the caller can notify exactly once.
    */
-  join(appointment: Appointment, side: RoomSide, now: Date = new Date()): { room: VisitRoom; wentLive: boolean } {
-    const window = roomWindow(appointment, now);
-    if (window === "before") {
-      throw new VisitError("too_early", `Room for appointment ${appointment.id} opens ${JOIN_EARLY_MINUTES} minutes before the slot`);
-    }
-    if (window === "closed") {
-      throw new VisitError("wrong_state", `Appointment ${appointment.id} is ${appointment.status}`);
-    }
+  join(
+    appointment: Appointment,
+    side: RoomSide,
+    now: Date = new Date(),
+    slotMinutes?: number,
+  ): { room: VisitRoom; wentLive: boolean } {
     const room = this.ensure(appointment.id);
     if (room.status === "ended") {
       throw new VisitError("wrong_state", `Room for appointment ${appointment.id} has ended`);
+    }
+    const resolved = appointment.status === "completed" || appointment.status === "cancelled";
+    const inProgress = (room.status === "waiting" || room.status === "live") && !resolved;
+    if (!inProgress) {
+      const window = roomWindow(appointment, now, slotMinutes ?? slotMinutesFor(appointment));
+      if (window === "before") {
+        throw new VisitError("too_early", `Room for appointment ${appointment.id} opens ${JOIN_EARLY_MINUTES} minutes before the slot`);
+      }
+      if (window === "closed") {
+        throw new VisitError(
+          "wrong_state",
+          resolved
+            ? `Appointment ${appointment.id} is ${appointment.status}`
+            : `The slot for appointment ${appointment.id} has ended`,
+        );
+      }
     }
     const presentKey = side === "patient" ? "patientPresent" : "doctorPresent";
     const joinedKey = side === "patient" ? "patientJoinedAt" : "doctorJoinedAt";

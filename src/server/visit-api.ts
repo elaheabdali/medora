@@ -104,10 +104,20 @@ export function presentRoomAppointment(appointment: Appointment) {
 /** The full room payload: appointment + caller side + window + room view. */
 export function presentRoom(ctx: RoomContext) {
   const room = visitRoomStore.ensure(ctx.appointment.id);
+  // A visit already in progress reports an open window even past the
+  // slot end, so the UI keeps showing the live room instead of the
+  // closed screen (the window gates starting a visit — see lib/visit.ts).
+  // Only while the appointment is still open: a completed or cancelled
+  // appointment reports closed regardless of room state.
+  const inProgress =
+    (room.status === "waiting" || room.status === "live") &&
+    ctx.appointment.status !== "completed" &&
+    ctx.appointment.status !== "cancelled";
+  const window = inProgress ? "open" : roomWindow(ctx.appointment);
   return {
     appointment: presentRoomAppointment(ctx.appointment),
     side: ctx.side,
-    window: roomWindow(ctx.appointment),
+    window,
     room: toRoomView(room),
   };
 }

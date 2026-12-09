@@ -10,6 +10,7 @@ import {
   MAX_CHAT_CHARS,
   roomSideFor,
   roomWindow,
+  slotMinutesFor,
   validateChatText,
   VisitError,
   VisitRoomStore,
@@ -154,6 +155,76 @@ describe("join window", () => {
     const store = new VisitRoomStore();
     expect(() => store.join(a, "patient", new Date(Date.UTC(2026, 11, 8, 12, 20)))).not.toThrow();
     expect(JOIN_EARLY_MINUTES).toBe(15);
+  });
+
+  it("the reported live case: at 16:55 Tehran the 16:30 visit is joinable", () => {
+    // 17 Azar 1405, Dr. Sara's 30-minute slot ends 17:00 Tehran. On the
+    // production site this exact case showed "not yet open" at 16:55
+    // Tehran because the server (UTC) read the slot as 16:30 UTC.
+    const a = onlineAppointment({ dateKey: "2026-12-08", time: "16:30" });
+    const at1655 = new Date(Date.UTC(2026, 11, 8, 13, 25)); // 16:55 Tehran
+    expect(roomWindow(a, at1655)).toBe("open");
+    const store = new VisitRoomStore();
+    expect(() => store.join(a, "patient", at1655)).not.toThrow();
+  });
+
+  it("at 15:40 Tehran the 16:00 visit is not yet open", () => {
+    const a = onlineAppointment({ dateKey: "2026-12-08", time: "16:00" });
+    const at1540 = new Date(Date.UTC(2026, 11, 8, 12, 10)); // 15:40 Tehran
+    expect(roomWindow(a, at1540)).toBe("before");
+    const store = new VisitRoomStore();
+    expectVisitError(() => store.join(a, "patient", at1540), "too_early");
+  });
+
+  it("past the slot end the room is closed, not 'not yet open'", () => {
+    const a = onlineAppointment({ dateKey: "2026-12-08", time: "16:00" });
+    // 16:30 Tehran is the slot end (30-minute slot): still open.
+    expect(roomWindow(a, new Date(Date.UTC(2026, 11, 8, 13, 0)))).toBe("open");
+    // One minute later it is closed — and stays closed, it never flips
+    // back to "before".
+    expect(roomWindow(a, new Date(Date.UTC(2026, 11, 8, 13, 1)))).toBe("closed");
+    expect(roomWindow(a, new Date(Date.UTC(2026, 11, 8, 14, 30)))).toBe("closed");
+    const store = new VisitRoomStore();
+    expectVisitError(() => store.join(a, "patient", new Date(Date.UTC(2026, 11, 8, 14, 30))), "wrong_state");
+  });
+
+  it("the slot end uses the doctor's slot length", () => {
+    const a = onlineAppointment({ dateKey: "2026-12-08", time: "16:00" });
+    const at1645 = new Date(Date.UTC(2026, 11, 8, 13, 15)); // 16:45 Tehran
+    expect(roomWindow(a, at1645, 60)).toBe("open");
+    expect(roomWindow(a, at1645, 30)).toBe("closed");
+    expect(roomWindow(a, at1645)).toBe("closed"); // Dr. Sara's Tuesday slot is 30 minutes
+  });
+
+  it("slotMinutesFor reads the doctor's schedule, falling back to 30", () => {
+    expect(slotMinutesFor(onlineAppointment({ dateKey: "2026-12-08" }))).toBe(30); // Tuesday, Dr. Sara works
+    expect(slotMinutesFor(onlineAppointment({ doctorId: "dr-unknown", dateKey: "2026-12-08" }))).toBe(30);
+    expect(slotMinutesFor(onlineAppointment({ dateKey: "2026-12-11" }))).toBe(30); // Friday: Dr. Sara is off
+    expect(slotMinutesFor(onlineAppointment({ dateKey: "not-a-date" }))).toBe(30);
+  });
+
+  it("a visit already in progress stays joinable past the slot end", () => {
+    const store = new VisitRoomStore();
+    const a = onlineAppointment({ dateKey: "2026-12-08", time: "16:00" });
+    store.join(a, "patient", new Date(Date.UTC(2026, 11, 8, 12, 20))); // 15:50 Tehran
+    store.join(a, "doctor", new Date(Date.UTC(2026, 11, 8, 12, 35))); // 16:05 Tehran → live
+    store.leave(a.id, "doctor");
+    // 16:35 Tehran is past the 16:30 slot end, but the visit started,
+    // so the doctor can rejoin and the room goes live again.
+    const rejoined = store.join(a, "doctor", new Date(Date.UTC(2026, 11, 8, 13, 5)));
+    expect(rejoined.room.status).toBe("live");
+  });
+
+  it("a resolved appointment's room stays closed even while waiting", () => {
+    const store = new VisitRoomStore();
+    const a = onlineAppointment({ dateKey: "2026-12-08", time: "16:00" });
+    store.join(a, "patient", new Date(Date.UTC(2026, 11, 8, 12, 20))); // 15:50 Tehran → waiting
+    // The visit started, but the appointment was then resolved (e.g. the
+    // doctor completed it from the panel): past the 16:30 slot end the
+    // lifecycle, not the room state, decides — nobody can (re)join.
+    const pastEnd = new Date(Date.UTC(2026, 11, 8, 13, 5)); // 16:35 Tehran
+    expectVisitError(() => store.join({ ...a, status: "completed" }, "doctor", pastEnd), "wrong_state");
+    expectVisitError(() => store.join({ ...a, status: "cancelled" }, "doctor", pastEnd), "wrong_state");
   });
 
   it("joining before the window is too_early", () => {

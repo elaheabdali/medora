@@ -140,6 +140,25 @@ export function clinicWeekday(date: Date): number {
   return new Date(Date.UTC(p.year, p.month - 1, p.day)).getUTCDay();
 }
 
+/**
+ * Weekday (0 = Sunday) of a "YYYY-MM-DD" date key, without any
+ * timezone: the key itself names the calendar day, so no instant is
+ * ever constructed (a local midnight can fall on a different Tehran
+ * day in far-eastern timezones). Returns undefined for a bad key.
+ */
+export function weekdayOfKey(key: string): number | undefined {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key);
+  if (!match) return undefined;
+  const y = Number(match[1]);
+  const m = Number(match[2]);
+  const d = Number(match[3]);
+  const date = new Date(Date.UTC(y, m - 1, d));
+  if (date.getUTCFullYear() !== y || date.getUTCMonth() !== m - 1 || date.getUTCDate() !== d) {
+    return undefined; // rejects e.g. 2026-02-31
+  }
+  return date.getUTCDay();
+}
+
 /** "HH:MM" wall-clock time of an instant as seen in Tehran. */
 export function timeKeyOf(date: Date): string {
   const p = clinicParts(date);

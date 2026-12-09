@@ -564,7 +564,7 @@ npm run start      # production server
 
 ## Verification (Phase 10, measured)
 
-- Unit tests: **342 passed / 342** (Vitest, 25 files) — including
+- Unit tests: **345 passed / 345** (Vitest, 26 files) — including
   8 review-eligibility tests (own completed visit only, one per
   visit, rating 1–5, comment ≤ 500 chars, and a live aggregate
   computed from real review rows only),
@@ -587,7 +587,11 @@ npm run start      # production server
   single source of truth (header == summary == distribution,
   real rows only), the waitlist pre-checks agree with the join
   rule, and the AI scorer's top-rated bonus comes from real
-  reviews only.
+  reviews only. Slot-end batch: the room stays enterable until the
+  slot ends (the doctor's real slot length for that weekday), a
+  visit already in progress stays joinable past the slot end, and
+  a completed or cancelled appointment's room stays closed even
+  while it is waiting.
 - `npm run typecheck` — clean. `npm run lint` — zero errors.
 - Production build — passes.
 - Playwright E2E: **33 passed / 33** (Chromium, including the 3
