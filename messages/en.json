@@ -529,6 +529,7 @@
     "notYetBody": "The room opens 15 minutes before your appointment. Please come back then.",
     "closedTitle": "This visit is closed",
     "closedBody": "This appointment is completed or cancelled, so its visit room is closed.",
+    "slotEndedBody": "The time for this visit has passed, so its visit room is closed.",
     "summaryTitle": "Visit summary",
     "waitingTitle": "Waiting room",
     "waitingBody": "Check your camera and microphone, then join when you are ready. The visit starts when both you and the other party have joined.",

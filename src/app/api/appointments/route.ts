@@ -11,6 +11,7 @@ import {
   refreshAppointmentsForPatient,
 } from "@/server/db-sync";
 import { waitlistStore } from "@/lib/waitlist";
+import { effectiveRoomWindow } from "@/lib/visit";
 
 /**
  * Patient appointments API.
@@ -37,6 +38,12 @@ function present(appointment: Appointment) {
     doctorName: doctor?.name ?? { fa: "", en: "" },
     specialty: doctor ? getSpecialty(doctor.specialtyId).name : { fa: "", en: "" },
     clinicName: clinic?.name ?? { fa: "", en: "" },
+    // Phase 7 room: the window the room page reports for this
+    // appointment (an in-progress room stays open past the slot end),
+    // so the patient list hides the join link for a closed room
+    // instead of leading to the closed page. In-person visits have no
+    // room, so they carry no window.
+    roomWindow: appointment.visitType === "online" ? effectiveRoomWindow(appointment) : undefined,
   };
 }
 

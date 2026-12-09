@@ -6,13 +6,16 @@ import { completeVisit } from "./staff";
 import { findUserById, type User } from "./users";
 import {
   assertOnline,
+  effectiveRoomWindow,
   JOIN_EARLY_MINUTES,
   MAX_CHAT_CHARS,
+  roomClosedReason,
   roomSideFor,
   roomWindow,
   slotMinutesFor,
   validateChatText,
   VisitError,
+  visitRoomStore,
   VisitRoomStore,
   type RoomSide,
 } from "./visit";
@@ -243,6 +246,43 @@ describe("join window", () => {
     const store = new VisitRoomStore();
     const { room } = store.join(onlineAppointment({ status: "checked_in" }), "patient", IN_WINDOW);
     expect(room.status).toBe("waiting");
+  });
+});
+
+describe("closed reason and effective window", () => {
+  it("roomClosedReason distinguishes a resolved visit from an ended slot", () => {
+    // A completed/cancelled appointment is closed for its own sake —
+    // the reason is the lifecycle, whatever the clock says.
+    expect(roomClosedReason(onlineAppointment({ status: "completed" }), IN_WINDOW)).toBe("resolved");
+    expect(roomClosedReason(onlineAppointment({ status: "cancelled" }), IN_WINDOW)).toBe("resolved");
+    // A still-booked appointment past its slot end (Dr. Sara's Tuesday
+    // 16:00 slot ends 16:30 Tehran) is closed because the time passed.
+    const pastEnd = new Date(Date.UTC(2026, 11, 8, 13, 1)); // 16:31 Tehran
+    expect(roomClosedReason(onlineAppointment({ dateKey: "2026-12-08", time: "16:00" }), pastEnd)).toBe(
+      "slot_ended",
+    );
+    // Before/open: there is no closed reason to report.
+    expect(roomClosedReason(onlineAppointment(), IN_WINDOW)).toBeUndefined();
+    expect(roomClosedReason(onlineAppointment(), BEFORE_WINDOW)).toBeUndefined();
+  });
+
+  it("effectiveRoomWindow is closed past the slot end for a room that never started", () => {
+    const a = onlineAppointment({ dateKey: "2026-12-08", time: "16:00" });
+    expect(effectiveRoomWindow(a, new Date(Date.UTC(2026, 11, 8, 13, 5)))).toBe("closed");
+  });
+
+  it("effectiveRoomWindow stays open past the slot end while the visit is in progress", () => {
+    const a = onlineAppointment({ dateKey: "2026-12-08", time: "16:00" });
+    visitRoomStore.join(a, "patient", new Date(Date.UTC(2026, 11, 8, 12, 20))); // 15:50 Tehran → waiting
+    expect(effectiveRoomWindow(a, new Date(Date.UTC(2026, 11, 8, 13, 5)))).toBe("open"); // 16:35 Tehran
+  });
+
+  it("effectiveRoomWindow is closed for a resolved appointment even while the room waits", () => {
+    const a = onlineAppointment({ dateKey: "2026-12-08", time: "16:00" });
+    visitRoomStore.join(a, "patient", new Date(Date.UTC(2026, 11, 8, 12, 20))); // 15:50 Tehran → waiting
+    const pastEnd = new Date(Date.UTC(2026, 11, 8, 13, 5)); // 16:35 Tehran
+    expect(effectiveRoomWindow({ ...a, status: "completed" }, pastEnd)).toBe("closed");
+    expect(effectiveRoomWindow({ ...a, status: "cancelled" }, pastEnd)).toBe("closed");
   });
 });
 

@@ -564,7 +564,7 @@ npm run start      # production server
 
 ## Verification (Phase 10, measured)
 
-- Unit tests: **345 passed / 345** (Vitest, 26 files) — including
+- Unit tests: **353 passed / 353** (Vitest, 26 files) — including
   8 review-eligibility tests (own completed visit only, one per
   visit, rating 1–5, comment ≤ 500 chars, and a live aggregate
   computed from real review rows only),
@@ -591,10 +591,15 @@ npm run start      # production server
   slot ends (the doctor's real slot length for that weekday), a
   visit already in progress stays joinable past the slot end, and
   a completed or cancelled appointment's room stays closed even
-  while it is waiting.
+  while it is waiting. Closed-room polish: the room reports why it
+  is closed (`resolved` vs `slot_ended`, so a merely past slot no
+  longer claims the visit was completed or cancelled), the
+  appointments list carries the room window and hides the join
+  link for a closed room (an in-progress room still reports open
+  past the slot end).
 - `npm run typecheck` — clean. `npm run lint` — zero errors.
 - Production build — passes.
-- Playwright E2E: **33 passed / 33** (Chromium, including the 3
+- Playwright E2E: **35 passed / 35** (Chromium, including the 3
   auth-setup logins) — the 20 from Phases 8–9 plus 13 Phase 10
   tests: a patient rates a completed visit in "My appointments"
   and the review appears on the doctor page with the verified
@@ -616,6 +621,10 @@ npm run start      # production server
   and today, once its slots are all past, shows day-over instead
   of a waitlist button. Read-through fix: the demo visit seed
   never counts as an upcoming appointment on the dashboard.
+  Closed-room polish: a completed visit's room page says the
+  appointment is resolved (not that its time passed), and a
+  freshly booked future visit still shows its join link in
+  "My appointments" (window "before" keeps the link).
 - Neon: migration `0004_reviews_waitlist` applied (`prisma migrate
   deploy` through the tunnel); `prisma migrate status` reports the
   schema up to date (4 migrations); both new tables exist and are

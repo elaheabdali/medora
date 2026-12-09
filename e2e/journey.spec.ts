@@ -73,6 +73,16 @@ test.describe("discovery and booking", () => {
     await expect(page.getByText("نوبت شما با موفقیت ثبت شد.")).toBeVisible();
   });
 
+  test("the freshly booked future visit still shows a join link in My appointments", async ({ page }) => {
+    // The fresh booking is the only unpaid appointment, so its card is
+    // unambiguous. Its room is not open yet (window "before") — but the
+    // link must still be there: the fix hides it only once the room is
+    // closed, never for a visit that has not happened yet.
+    await page.goto("/fa/panel/patient");
+    const card = page.locator("li", { hasText: "پرداخت حق ویزیت" }).first();
+    await expect(card.getByRole("link", { name: "ورود به ویزیت" })).toBeVisible();
+  });
+
   test("patient pays the visit fee through the mock gateway", async ({ page }) => {
     await page.goto("/fa/panel/patient");
     // The fresh booking is the only unpaid appointment.

@@ -64,6 +64,8 @@ interface RoomPayload {
   appointment: RoomAppointment;
   side: "patient" | "doctor";
   window: "before" | "open" | "closed";
+  /** Why the room is closed, when it is (see lib/visit.ts). */
+  closedReason?: "resolved" | "slot_ended" | null;
   room: RoomView;
 }
 
@@ -478,7 +480,12 @@ export function VisitRoom({ appointmentId }: { appointmentId: string }) {
       {payload.window === "closed" && room.status !== "ended" && (
         <Card className="p-6">
           <h2 className="text-lg font-black">{t("closedTitle")}</h2>
-          <p className="mt-2 leading-7 text-muted">{t("closedBody")}</p>
+          {/* A closed room is not always a resolved appointment: when
+              only the slot has ended, say so — the appointment is
+              still booked, not completed or cancelled. */}
+          <p className="mt-2 leading-7 text-muted">
+            {payload.closedReason === "slot_ended" ? t("slotEndedBody") : t("closedBody")}
+          </p>
           {summaryBlock}
         </Card>
       )}

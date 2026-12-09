@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { toJalaali } from "jalaali-js";
-import { PATIENT_AUTH, SECRETARY_AUTH } from "./constants";
+import { PATIENT_AUTH, SECRETARY_AUTH, SINA_HISTORY_APPOINTMENT_ID } from "./constants";
 
 /**
  * Phase 10 E2E: verified reviews (happy path + rejection), waitlist
@@ -393,5 +393,21 @@ test.describe("dashboard upcoming count", () => {
     } else {
       await expect(page.getByText(`${realUpcoming.length} نوبت پیش‌رو`)).toBeVisible();
     }
+  });
+});
+
+test.describe("visit room closed state", () => {
+  test.use({ storageState: PATIENT_AUTH });
+
+  test("a completed visit's room page says the appointment is resolved, not that its time passed", async ({ page }) => {
+    // The seeded completed online visit (Phase 4 history) is long past
+    // its slot, but its room is closed because the visit is complete —
+    // the page must say so, not claim the time ran out.
+    await page.goto(`/fa/visit/${SINA_HISTORY_APPOINTMENT_ID}`);
+    await expect(page.getByText("این ویزیت بسته شده است")).toBeVisible();
+    await expect(
+      page.getByText("این نوبت کامل یا لغو شده است، پس اتاق ویزیت آن بسته است."),
+    ).toBeVisible();
+    await expect(page.getByText("زمان این نوبت به پایان رسیده است")).toHaveCount(0);
   });
 });

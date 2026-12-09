@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { appointmentStore, workingSlotsForDay } from "@/lib/booking";
+import { appointmentStore, workingSlotsForDay, type Appointment } from "@/lib/booking";
 import { dateKeyOf } from "@/lib/dates";
 import { getDoctor } from "@/lib/seed";
 import { POST as createAppointment, GET as listAppointments } from "./route";
@@ -211,6 +211,48 @@ describe("GET /api/appointments — list", () => {
     const res = await listAppointments();
     expect(res.status).toBe(200);
     expect(refreshMock).toHaveBeenCalledWith(PATIENT_ID);
+  });
+
+  it("reports the room window per appointment: closed for a past booked online visit", async () => {
+    // The patient list hides the join link for a closed room — the list
+    // must not offer a link that only leads to the closed page — while
+    // a future online visit keeps its link (window "before") and an
+    // in-person visit carries no window at all. The past row is
+    // inserted directly: book() rightly refuses the past.
+    const past: Appointment = {
+      id: "appt-room-window-test-past",
+      patientId: PATIENT_ID,
+      doctorId: SARA_ID,
+      clinicId: "pars-clinic",
+      dateKey: "2026-12-08",
+      time: "16:00",
+      visitType: "online",
+      status: "booked",
+      feeToman: 350000,
+      paymentStatus: "paid",
+      createdAt: Date.UTC(2026, 11, 8, 12, 0),
+      updatedAt: Date.UTC(2026, 11, 8, 12, 0),
+    };
+    appointmentStore.insertSeeded(past);
+    const futureSlot = takeSlot();
+    const future = appointmentStore.book({
+      patientId: PATIENT_ID,
+      doctorId: SARA_ID,
+      dateKey: futureSlot.dateKey,
+      time: futureSlot.time,
+      visitType: "online",
+    });
+    const inPerson = bookSara();
+    getSessionMock.mockResolvedValue(patientSession());
+    const res = await listAppointments();
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      appointments: { id: string; roomWindow?: "before" | "open" | "closed" }[];
+    };
+    const byId = new Map(body.appointments.map((a) => [a.id, a]));
+    expect(byId.get(past.id)?.roomWindow).toBe("closed");
+    expect(byId.get(future.id)?.roomWindow).toBe("before");
+    expect(byId.get(inPerson.id)?.roomWindow).toBeUndefined();
   });
 });
 

@@ -35,6 +35,29 @@ function roomContext(status: Appointment["status"]): RoomContext {
   return { user: patient, side: "patient", appointment };
 }
 
+describe("presentRoom closedReason", () => {
+  it("a booked appointment past its slot end reports slot_ended", () => {
+    const ctx = roomContext("booked");
+    const presented = presentRoom(ctx);
+    expect(presented.window).toBe("closed");
+    expect(presented.closedReason).toBe("slot_ended");
+  });
+
+  it("a completed or cancelled appointment reports resolved", () => {
+    expect(presentRoom(roomContext("completed")).closedReason).toBe("resolved");
+    expect(presentRoom(roomContext("cancelled")).closedReason).toBe("resolved");
+  });
+
+  it("an in-progress visit past the slot end reports no closed reason", () => {
+    const ctx = roomContext("booked");
+    // The patient joined at 15:50 Tehran, so the room is waiting.
+    visitRoomStore.join(ctx.appointment, "patient", new Date(Date.UTC(2026, 11, 8, 12, 20)));
+    const presented = presentRoom(ctx);
+    expect(presented.window).toBe("open");
+    expect(presented.closedReason).toBeUndefined();
+  });
+});
+
 describe("presentRoom window", () => {
   it("an in-progress visit reports open past the slot end", () => {
     const ctx = roomContext("booked");

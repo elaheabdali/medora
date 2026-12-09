@@ -33,6 +33,8 @@ interface AppointmentView {
   status: "booked" | "checked_in" | "cancelled" | "completed";
   feeToman: number;
   paymentStatus: "unpaid" | "pending" | "paid" | "failed" | "refunded";
+  /** The visit-room window the API reports (online visits only). */
+  roomWindow?: "before" | "open" | "closed";
   doctorName: { fa: string; en: string };
   specialty: { fa: string; en: string };
   clinicName: { fa: string; en: string };
@@ -343,9 +345,16 @@ export function MyAppointments() {
             const actionable = a.status === "booked" && !past;
             const payable = isPayableAppointment(a);
             // Phase 7: online visits get a room entry point while the
-            // appointment is live (booked/checked_in). The room page
-            // itself shows the not-yet state before the join window.
-            const joinable = a.visitType === "online" && (a.status === "booked" || a.status === "checked_in");
+            // appointment is live (booked/checked_in) — but not once
+            // the room is closed: the API reports the same effective
+            // window the room page enforces (an in-progress room stays
+            // open past the slot end), so a past slot no longer shows
+            // a link that only leads to the closed page. An absent
+            // roomWindow keeps the link, preserving the old behaviour.
+            const joinable =
+              a.visitType === "online" &&
+              (a.status === "booked" || a.status === "checked_in") &&
+              a.roomWindow !== "closed";
             return (
               <li key={a.id} className="rounded-2xl border border-border bg-background p-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">

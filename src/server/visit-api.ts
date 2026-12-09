@@ -5,8 +5,9 @@ import { ensureVisitSeed } from "@/lib/patient-seed";
 import { getClinic, getDoctor, getSpecialty } from "@/lib/seed";
 import {
   assertOnline,
+  effectiveRoomWindow,
+  roomClosedReason,
   roomSideFor,
-  roomWindow,
   toRoomView,
   visitRoomStore,
   VisitError,
@@ -104,20 +105,15 @@ export function presentRoomAppointment(appointment: Appointment) {
 /** The full room payload: appointment + caller side + window + room view. */
 export function presentRoom(ctx: RoomContext) {
   const room = visitRoomStore.ensure(ctx.appointment.id);
-  // A visit already in progress reports an open window even past the
-  // slot end, so the UI keeps showing the live room instead of the
-  // closed screen (the window gates starting a visit — see lib/visit.ts).
-  // Only while the appointment is still open: a completed or cancelled
-  // appointment reports closed regardless of room state.
-  const inProgress =
-    (room.status === "waiting" || room.status === "live") &&
-    ctx.appointment.status !== "completed" &&
-    ctx.appointment.status !== "cancelled";
-  const window = inProgress ? "open" : roomWindow(ctx.appointment);
+  const window = effectiveRoomWindow(ctx.appointment);
   return {
     appointment: presentRoomAppointment(ctx.appointment),
     side: ctx.side,
     window,
+    // Why the room is closed, when it is — the room page distinguishes
+    // "the slot has ended" from "the appointment is completed or
+    // cancelled" instead of blaming the lifecycle for a merely past slot.
+    closedReason: window === "closed" ? roomClosedReason(ctx.appointment) : undefined,
     room: toRoomView(room),
   };
 }

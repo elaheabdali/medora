@@ -205,6 +205,53 @@ export function roomWindow(
   return "open";
 }
 
+/**
+ * Why a room is closed, when it is: the appointment lifecycle already
+ * resolved it (`resolved` — completed/cancelled) or its slot has ended
+ * (`slot_ended`) while the appointment is still open. Undefined while
+ * the window is before/open — the room page shows the closed screen
+ * only for "closed", so the reason is only meaningful there. The room
+ * already knows which it is (see `roomWindow`); surfacing the reason
+ * keeps the UI from blaming a completed/cancelled visit when only the
+ * time has passed.
+ */
+export type RoomClosedReason = "resolved" | "slot_ended";
+
+export function roomClosedReason(
+  appointment: Appointment,
+  now: Date = new Date(),
+  slotMinutes: number = slotMinutesFor(appointment),
+): RoomClosedReason | undefined {
+  if (roomWindow(appointment, now, slotMinutes) !== "closed") return undefined;
+  return appointment.status === "completed" || appointment.status === "cancelled"
+    ? "resolved"
+    : "slot_ended";
+}
+
+/**
+ * The window the room page reports for an appointment: the plain
+ * window, except a visit already in progress (waiting/live) stays open
+ * past the slot end — the window gates *starting* a visit, not
+ * reconnecting to one in progress. Only while the appointment is still
+ * open: a completed or cancelled appointment reports closed regardless
+ * of room state. (Was inline in server/visit-api.ts `presentRoom`;
+ * shared so the appointments list shows the same joinability the room
+ * page enforces.)
+ */
+export function effectiveRoomWindow(
+  appointment: Appointment,
+  now: Date = new Date(),
+  slotMinutes?: number,
+): RoomWindow {
+  const room = visitRoomStore.get(appointment.id);
+  const inProgress =
+    room !== undefined &&
+    (room.status === "waiting" || room.status === "live") &&
+    appointment.status !== "completed" &&
+    appointment.status !== "cancelled";
+  return inProgress ? "open" : roomWindow(appointment, now, slotMinutes ?? slotMinutesFor(appointment));
+}
+
 /** Validate chat text; returns the trimmed text or throws invalid_message. */
 export function validateChatText(raw: unknown): string {
   if (typeof raw !== "string") throw new VisitError("invalid_message", "Message text must be a string");
