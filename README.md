@@ -506,9 +506,9 @@ npm run start      # production server
 
 ## Verification (Phase 9, measured)
 
-- Unit tests: **258 passed / 258** (Vitest, 20 files) — the 215
-  Phase 8 tests plus 30 AI-engine, 6 staff (preview/complete with
-  summaries) and 7 AI-API validation tests.
+- Unit tests: **267 passed / 267** (Vitest, 20 files) — including
+  9 regression tests making triage matching ZWNJ/ZWJ-insensitive
+  (ezafe, split single-word symptoms, Arabic Yeh variants).
 - `npm run typecheck` — clean. `npm run lint` — zero errors.
 - Production build — passes.
 - Playwright E2E: **19 passed / 19** (Chromium) — the 15 Phase 8

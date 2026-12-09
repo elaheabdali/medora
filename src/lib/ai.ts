@@ -40,15 +40,35 @@ import type { Doctor, LocalizedText } from "./types";
  * Persian ی/ک, punctuation and the zero-width non-joiner become spaces
  * (so "دندان‌درد" and "دندان درد" match the same keyword), runs of
  * whitespace collapse. Keywords are stored already normalised.
+ *
+ * One exception: a ZWNJ or ZWJ followed by an ezafe ی ("قفسه‌ی سینه",
+ * "قفسه‌ی‌سینه") is dropped together with the ی, whatever follows it —
+ * otherwise the ی becomes a standalone token ("قفسه ی سینه") and
+ * multi-word keywords such as "درد قفسه سینه" never match. A
+ * ZWNJ/ZWJ + ی that is not an ezafe (e.g. the verb «می‌یابم») is
+ * dropped too — this text is only ever used for keyword matching,
+ * never displayed, and no keyword contains such a form.
  */
 export function normalizeText(text: string): string {
   return text
     .toLowerCase()
     .replace(/[ي]/g, "ی")
     .replace(/[ك]/g, "ک")
+    .replace(/[\u200C\u200D]ی/g, "")
     .replace(/[^\p{L}\p{N}\s]/gu, " ")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+/**
+ * Canonical form for keyword matching: normalised text with every
+ * space and zero-width joiner removed, so "دندان‌درد", "دندان درد"
+ * and "دنداندرد" — and a ZWNJ split inside a single-word keyword
+ * such as "سر‌درد" vs "سردرد" — all match the same keyword. Both the
+ * user text and the keyword go through this form.
+ */
+export function compactText(text: string): string {
+  return normalizeText(text).replace(/\s+/g, "");
 }
 
 function l(fa: string, en: string): LocalizedText {
@@ -425,22 +445,24 @@ export const RED_FLAGS: RedFlag[] = [
 ];
 
 function findRedFlag(normalisedUserTexts: string[]): RedFlag | undefined {
+  const compactTexts = normalisedUserTexts.map(compactText);
   for (const flag of RED_FLAGS) {
-    const keywords = [...flag.keywords.fa, ...flag.keywords.en].map(normalizeText);
-    if (keywords.some((kw) => normalisedUserTexts.some((text) => text.includes(kw)))) return flag;
+    const keywords = [...flag.keywords.fa, ...flag.keywords.en].map(compactText);
+    if (keywords.some((kw) => compactTexts.some((text) => text.includes(kw)))) return flag;
   }
   return undefined;
 }
 
 /** Best symptom match across the user's messages (longest keyword wins). */
 function findSymptom(normalisedUserTexts: string[]): SymptomEntry | undefined {
+  const compactTexts = normalisedUserTexts.map(compactText);
   let best: SymptomEntry | undefined;
   let bestLength = 0;
   for (const symptom of SYMPTOMS) {
-    const keywords = [...symptom.keywords.fa, ...symptom.keywords.en].map(normalizeText);
+    const keywords = [...symptom.keywords.fa, ...symptom.keywords.en].map(compactText);
     for (const kw of keywords) {
       if (kw.length <= bestLength) continue;
-      if (normalisedUserTexts.some((text) => text.includes(kw))) {
+      if (compactTexts.some((text) => text.includes(kw))) {
         best = symptom;
         bestLength = kw.length;
       }
@@ -458,9 +480,10 @@ const SEVERITY_KEYWORDS: Record<Severity, { fa: string[]; en: string[] }> = {
 };
 
 function findSeverity(normalisedUserTexts: string[]): Severity | undefined {
+  const compactTexts = normalisedUserTexts.map(compactText);
   for (const severity of ["severe", "moderate", "mild"] as const) {
-    const keywords = [...SEVERITY_KEYWORDS[severity].fa, ...SEVERITY_KEYWORDS[severity].en].map(normalizeText);
-    if (keywords.some((kw) => normalisedUserTexts.some((text) => text.includes(kw)))) return severity;
+    const keywords = [...SEVERITY_KEYWORDS[severity].fa, ...SEVERITY_KEYWORDS[severity].en].map(compactText);
+    if (keywords.some((kw) => compactTexts.some((text) => text.includes(kw)))) return severity;
   }
   return undefined;
 }
@@ -476,9 +499,10 @@ const DURATION_KEYWORDS: Record<Duration, { fa: string[]; en: string[] }> = {
 function findDuration(normalisedUserTexts: string[]): Duration | undefined {
   // "weeks" first: "چند هفته" contains no shorter keyword, but "یک ماه"
   // must not be shadowed by a "days" hit in the same sentence.
+  const compactTexts = normalisedUserTexts.map(compactText);
   for (const duration of ["weeks", "days", "today"] as const) {
-    const keywords = [...DURATION_KEYWORDS[duration].fa, ...DURATION_KEYWORDS[duration].en].map(normalizeText);
-    if (keywords.some((kw) => normalisedUserTexts.some((text) => text.includes(kw)))) return duration;
+    const keywords = [...DURATION_KEYWORDS[duration].fa, ...DURATION_KEYWORDS[duration].en].map(compactText);
+    if (keywords.some((kw) => compactTexts.some((text) => text.includes(kw)))) return duration;
   }
   return undefined;
 }

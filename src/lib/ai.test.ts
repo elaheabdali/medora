@@ -4,6 +4,7 @@ import {
   aiSummaryStore,
   buildVisitSummary,
   combineUrgency,
+  compactText,
   demoAiProvider,
   getAiProvider,
   getSymptom,
@@ -27,6 +28,32 @@ describe("normalizeText", () => {
     expect(normalizeText("دندان‌درد دارم")).toBe("دندان درد دارم");
     expect(normalizeText("درد قفسه سينه")).toBe("درد قفسه سینه");
     expect(normalizeText("  سردرد  شدید ")).toBe("سردرد شدید");
+  });
+
+  it("drops the ezafe Yeh after a ZWNJ so «قفسه‌ی سینه» matches «قفسه سینه»", () => {
+    // U+200C (ZWNJ) between قفسه and the ezafe ی: the natural Persian
+    // spelling of "chest pain". Without this, normalisation leaves a
+    // standalone ی token and the red-flag keyword never matches.
+    expect(normalizeText("درد قفسه\u200Cی سینه دارم")).toBe("درد قفسه سینه دارم");
+    expect(normalizeText("درد قفسه\u200Cی")).toBe("درد قفسه");
+  });
+
+  it("drops the ezafe Yeh after a ZWNJ whatever follows it, and after a ZWJ", () => {
+    // ZWNJ on both sides of the ezafe ی ("قفسه‌ی‌سینه") and a ZWJ
+    // (U+200D) in place of the ZWNJ: the previous word-boundary-only
+    // rule missed both, so the red flag never fired.
+    expect(normalizeText("درد قفسه\u200Cی\u200Cسینه دارم")).toBe("درد قفسه سینه دارم");
+    expect(normalizeText("درد قفسه\u200Dی سینه دارم")).toBe("درد قفسه سینه دارم");
+  });
+});
+
+describe("compactText", () => {
+  it("makes ZWNJ, ZWJ and spaces invisible for matching", () => {
+    expect(compactText("دندان‌درد")).toBe("دنداندرد");
+    expect(compactText("دندان درد")).toBe("دنداندرد");
+    expect(compactText("درد قفسه‌ی سینه")).toBe("دردقفسهسینه");
+    expect(compactText("درد قفسه\u200Cی\u200Cسینه")).toBe("دردقفسهسینه");
+    expect(compactText("درد قفسه\u200Dی سینه")).toBe("دردقفسهسینه");
   });
 });
 
@@ -56,6 +83,16 @@ describe("triage symptom matching", () => {
     expect(reply.redFlag).toBe(true);
   });
 
+  it("matches a ZWNJ-split single-word symptom («سر‌درد» → headache)", () => {
+    // The headache keyword is the single word "سردرد". A ZWNJ inside
+    // it used to normalise to a space ("سر درد") and never match.
+    const reply = runTriage({ messages: [user("سر\u200Cدرد دارم"), user("متوسط"), user("چند روز است")], locale: "fa", now: NOW });
+    expect(reply.done).toBe(true);
+    expect(reply.redFlag).toBe(false);
+    expect(reply.result?.symptomId).toBe("headache");
+    expect(reply.result?.specialtyId).toBe("internal");
+  });
+
   it("asks for the symptom with chips when nothing matches", () => {
     const reply = runTriage({ messages: [user("سلام")], locale: "fa", now: NOW });
     expect(reply.done).toBe(false);
@@ -83,6 +120,11 @@ describe("triage symptom matching", () => {
 describe("triage red flags", () => {
   it.each([
     ["درد قفسه سینه دارم", "fa"],
+    ["درد قفسه\u200Cی سینه دارم", "fa"],
+    ["درد قفسه\u200Cی\u200Cسینه دارم", "fa"],
+    ["درد قفسه\u200Dی سینه دارم", "fa"],
+    ["درد قفسه سينه دارم", "fa"],
+    ["درد قفسه\u200Cی سینه\u200Cام دارم", "fa"],
     ["I have severe shortness of breath", "en"],
     ["از دست دادن هوشیاری", "fa"],
     ["I fainted", "en"],
