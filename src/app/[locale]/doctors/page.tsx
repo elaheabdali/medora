@@ -8,6 +8,7 @@ import { SiteFooter } from "@/components/SiteFooter";
 import { SiteHeader } from "@/components/SiteHeader";
 import { SmartSuggestions } from "@/components/SmartSuggestions";
 import { getEarliestSlot, parseFilters, searchDoctors } from "@/lib/doctors";
+import { reviewAggregate } from "@/lib/reviews";
 
 export default async function DoctorsPage({
   params,
@@ -55,12 +56,15 @@ export default async function DoctorsPage({
           <div className="mt-4 grid gap-4 md:grid-cols-2">
             {doctors.map((doctor) => {
               const slot = getEarliestSlot(doctor, now);
+              const agg = reviewAggregate(doctor.id);
               return (
                 <DoctorCard
                   key={doctor.id}
                   doctor={doctor}
                   earliestIso={slot?.date.toISOString() ?? null}
                   earliestTime={slot?.time ?? null}
+                  rating={agg.average}
+                  reviewsCount={agg.count}
                 />
               );
             })}

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { appointmentStore } from "./booking";
 import { parseDateKey, slotDateTime } from "./dates";
-import { dayAvailability, WaitlistError, WaitlistStore } from "./waitlist";
+import { dayAvailability, hasBookingForDay, isWaitingForDay, WaitlistError, WaitlistStore } from "./waitlist";
 
 // Fixed clock: Saturday 2026-12-05 08:00 Tehran — before the morning
 // block. Dr. Sara (pars-clinic) works Sat–Wed, 09:00–11:30 in 30-min
@@ -72,6 +72,20 @@ describe("waitlist join rules", () => {
     fillDay(SUN, PATIENT);
     // PATIENT booked all five Sunday slots; they already have the day.
     expect(codeOf(() => store.join({ doctorId: SARA_ID, dateKey: SUN, patientId: PATIENT }, NOW))).toBe("already_booked");
+  });
+
+  it("reports the pre-checks the calendar uses to disable the join button", () => {
+    const store = new WaitlistStore();
+    fillDay(NEXT_SAT, PATIENT);
+    // PATIENT holds bookings on NEXT_SAT and nobody waits for it yet.
+    expect(hasBookingForDay(PATIENT, SARA_ID, NEXT_SAT)).toBe(true);
+    expect(hasBookingForDay(OTHER_PATIENT, SARA_ID, NEXT_SAT)).toBe(false);
+    expect(isWaitingForDay(PATIENT, SARA_ID, NEXT_SAT)).toBe(false);
+    expect(isWaitingForDay(OTHER_PATIENT, SARA_ID, NEXT_SAT)).toBe(false);
+    // OTHER_PATIENT joins; the join rule and the pre-check now agree.
+    store.join({ doctorId: SARA_ID, dateKey: NEXT_SAT, patientId: OTHER_PATIENT }, NOW);
+    expect(store.isWaiting(OTHER_PATIENT, SARA_ID, NEXT_SAT)).toBe(true);
+    expect(hasBookingForDay(OTHER_PATIENT, SARA_ID, NEXT_SAT)).toBe(false);
   });
 });
 

@@ -564,19 +564,24 @@ npm run start      # production server
 
 ## Verification (Phase 10, measured)
 
-- Unit tests: **293 passed / 293** (Vitest, 24 files) — including
+- Unit tests: **300 passed / 300** (Vitest, 24 files) — including
   8 review-eligibility tests (own completed visit only, one per
-  visit, rating 1–5, comment ≤ 500 chars, live aggregate folding),
+  visit, rating 1–5, comment ≤ 500 chars, and a live aggregate
+  computed from real review rows only),
   7 waitlist-rule tests (full day only, no duplicate, no booking
   of your own that day, notify on open), 6 analytics-aggregation
   tests (ledger revenue minus refunds, fill rate, top doctors,
   7-day trend), and 2 presenter tests locking that the patient's
   own review list carries the appointment id while the public list
-  omits it.
+  omits it. Phase 10 bug-fix batch: the review aggregate is the
+  single source of truth (header == summary == distribution,
+  real rows only), the waitlist pre-checks agree with the join
+  rule, and the AI scorer's top-rated bonus comes from real
+  reviews only.
 - `npm run typecheck` — clean. `npm run lint` — zero errors.
 - Production build — passes.
-- Playwright E2E: **27 passed / 27** (Chromium, including the 3
-  auth-setup logins) — the 20 from Phases 8–9 plus 7 Phase 10
+- Playwright E2E: **30 passed / 30** (Chromium, including the 3
+  auth-setup logins) — the 20 from Phases 8–9 plus 10 Phase 10
   tests: a patient rates a completed visit in "My appointments"
   and the review appears on the doctor page with the verified
   badge; a review for a not-completed visit is rejected `409`;
@@ -587,7 +592,12 @@ npm run start      # production server
   with a "book it now" link; the secretary panel renders real
   Pars-clinic numbers (API counts ≥ the seeded completed+paid
   visit, fill rate present); the header theme toggle switches to
-  dark and stays dark across reload.
+  dark and stays dark across reload. Bug-fix batch: header,
+  summary and distribution agree after a review (API + page);
+  a patient who already holds a booking on a full day sees the
+  join button disabled with the reason and the API answers
+  `409 already_booked`; the panel header has the same theme
+  toggle and it persists across reload.
 - Neon: migration `0004_reviews_waitlist` applied (`prisma migrate
   deploy` through the tunnel); `prisma migrate status` reports the
   schema up to date (4 migrations); both new tables exist and are

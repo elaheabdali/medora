@@ -472,8 +472,6 @@ export function addClinicDoctor(user: User, input: NewDoctorInput): Doctor {
     city: clinic.city,
     insurances: input.insurances ?? [...clinic.insurances],
     visitTypes: input.visitTypes,
-    rating: 0,
-    reviewsCount: 0,
     feeToman: input.feeToman,
     experienceYears: input.experienceYears ?? 1,
     bio: input.bio ?? {

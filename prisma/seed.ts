@@ -95,8 +95,8 @@ async function main(): Promise<void> {
         cityEn: doctor.city.en,
         insurances: doctor.insurances,
         visitTypes: doctor.visitTypes,
-        rating: doctor.rating,
-        reviewsCount: doctor.reviewsCount,
+        rating: 0, // vestigial column — the UI reads real review rows (see lib/reviews.ts)
+        reviewsCount: 0,
         feeToman: BigInt(doctor.feeToman),
         experienceYears: doctor.experienceYears,
         bioFa: doctor.bio.fa,
@@ -117,8 +117,8 @@ async function main(): Promise<void> {
         cityEn: doctor.city.en,
         insurances: doctor.insurances,
         visitTypes: doctor.visitTypes,
-        rating: doctor.rating,
-        reviewsCount: doctor.reviewsCount,
+        rating: 0, // vestigial column — the UI reads real review rows (see lib/reviews.ts)
+        reviewsCount: 0,
         feeToman: BigInt(doctor.feeToman),
         experienceYears: doctor.experienceYears,
         bioFa: doctor.bio.fa,

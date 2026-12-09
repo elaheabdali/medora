@@ -2,12 +2,21 @@ import { NextResponse } from "next/server";
 import { appointmentStore, getDaySlots } from "@/lib/booking";
 import { parseDateKey } from "@/lib/dates";
 import { getDoctor } from "@/lib/seed";
+import { hasBookingForDay, isWaitingForDay } from "@/lib/waitlist";
+import { getSession } from "@/server/auth";
 
 /**
  * GET /api/doctors/:id/slots?date=YYYY-MM-DD
  * Every working-hours slot of that day with its availability flag
  * (past and already-booked slots are present but `available: false`,
  * so the picker can render them disabled instead of hiding them).
+ *
+ * For a signed-in patient the response also says whether they
+ * already hold a booking that day (`hasBooking`) or are already
+ * waiting for it (`alreadyWaiting`) — the booking calendar disables
+ * the waitlist button with the reason instead of offering a join
+ * that can only fail (see lib/waitlist.ts). Anonymous callers get
+ * both flags as false.
  */
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -20,5 +29,13 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   if (!day) return NextResponse.json({ error: "invalid_input" }, { status: 400 });
 
   const slots = getDaySlots(doctor, day, appointmentStore.all(), new Date());
-  return NextResponse.json({ doctorId: doctor.id, date: dateParam, slots });
+  const session = await getSession();
+  const userId = session?.userId;
+  return NextResponse.json({
+    doctorId: doctor.id,
+    date: dateParam,
+    slots,
+    hasBooking: userId ? hasBookingForDay(userId, doctor.id, dateParam) : false,
+    alreadyWaiting: userId ? isWaitingForDay(userId, doctor.id, dateParam) : false,
+  });
 }

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getDoctor } from "@/lib/seed";
-import { MAX_COMMENT_LENGTH, ReviewError, reviewStore, type DoctorReview, type ReviewErrorCode } from "@/lib/reviews";
+import { MAX_COMMENT_LENGTH, ReviewError, reviewAggregate, reviewStore, type DoctorReview, type ReviewErrorCode } from "@/lib/reviews";
 import { findUserById } from "@/lib/users";
 
 /**
@@ -84,21 +84,23 @@ export function presentPatientReview(review: DoctorReview): ReturnType<typeof pr
 }
 
 /**
- * The doctor's review page data: live aggregate from the directory
- * record (seed baseline + every verified review folded in), the
- * public review list, and — when a patient is signed in — the
+ * The doctor's review page data: the live aggregate computed from
+ * the real review rows (see lib/reviews.ts — header count, summary
+ * count and distribution total all come from this one aggregate),
+ * the public review list, and — when a patient is signed in — the
  * completed visits they may still review with this doctor.
  */
 export function presentDoctorReviews(
   doctorId: string,
   patientId?: string,
-): { doctorId: string; average: number; count: number; reviews: ReturnType<typeof presentReview>[]; myReviewable: { appointmentId: string; dateKey: string; time: string }[] } | { error: "not_found" } {
+): { doctorId: string; average: number | null; count: number; reviews: ReturnType<typeof presentReview>[]; myReviewable: { appointmentId: string; dateKey: string; time: string }[] } | { error: "not_found" } {
   const doctor = getDoctor(doctorId);
   if (!doctor) return { error: "not_found" };
+  const agg = reviewAggregate(doctorId);
   return {
     doctorId,
-    average: doctor.rating,
-    count: doctor.reviewsCount,
+    average: agg.average,
+    count: agg.count,
     reviews: reviewStore.listForDoctor(doctorId).map(presentReview),
     myReviewable: patientId ? reviewStore.reviewableAppointments(patientId, doctorId) : [],
   };

@@ -143,8 +143,6 @@ function toDoctor(row: {
   cityEn: string;
   insurances: string[];
   visitTypes: string[];
-  rating: number;
-  reviewsCount: number;
   feeToman: bigint;
   experienceYears: number;
   bioFa: string;
@@ -163,8 +161,6 @@ function toDoctor(row: {
     city: { fa: row.cityFa, en: row.cityEn },
     insurances: [...row.insurances],
     visitTypes: [...row.visitTypes] as Doctor["visitTypes"],
-    rating: row.rating,
-    reviewsCount: row.reviewsCount,
     feeToman: Number(row.feeToman),
     experienceYears: row.experienceYears,
     bio: { fa: row.bioFa, en: row.bioEn },
@@ -337,6 +333,9 @@ function persistDirectory(): void {
         },
       });
     }
+    // The Doctor.rating / reviewsCount columns are vestigial (the UI
+    // reads real review rows — see lib/reviews.ts). They stay NOT NULL
+    // in the schema, so the flush writes zeros and never displays them.
     for (const doctor of DOCTORS) {
       await prisma.doctor.upsert({
         where: { id: doctor.id },
@@ -350,8 +349,8 @@ function persistDirectory(): void {
           cityEn: doctor.city.en,
           insurances: doctor.insurances,
           visitTypes: doctor.visitTypes,
-          rating: doctor.rating,
-          reviewsCount: doctor.reviewsCount,
+          rating: 0,
+          reviewsCount: 0,
           feeToman: BigInt(doctor.feeToman),
           experienceYears: doctor.experienceYears,
           bioFa: doctor.bio.fa,
@@ -372,8 +371,8 @@ function persistDirectory(): void {
           cityEn: doctor.city.en,
           insurances: doctor.insurances,
           visitTypes: doctor.visitTypes,
-          rating: doctor.rating,
-          reviewsCount: doctor.reviewsCount,
+          rating: 0,
+          reviewsCount: 0,
           feeToman: BigInt(doctor.feeToman),
           experienceYears: doctor.experienceYears,
           bioFa: doctor.bio.fa,

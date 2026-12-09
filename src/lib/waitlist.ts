@@ -83,6 +83,32 @@ export interface JoinWaitlistInput {
   patientId: string;
 }
 
+/**
+ * Does this patient already hold a booked (or checked-in) appointment
+ * with this doctor on this day? The booking calendar asks this
+ * BEFORE rendering the join button, so a patient who already has the
+ * day never gets a clickable button that can only fail (the live
+ * Dec 9 case: the join was rejected with `already_booked`, but the
+ * button stayed enabled and the small red line below it read like a
+ * static calendar note, not feedback for the click).
+ */
+export function hasBookingForDay(patientId: string, doctorId: string, dateKey: string): boolean {
+  return appointmentStore
+    .all()
+    .some(
+      (a) =>
+        a.patientId === patientId &&
+        a.doctorId === doctorId &&
+        a.dateKey === dateKey &&
+        (a.status === "booked" || a.status === "checked_in"),
+    );
+}
+
+/** Is this patient already waiting (or notified) for this doctor/day? (shared store — the slots route's pre-check.) */
+export function isWaitingForDay(patientId: string, doctorId: string, dateKey: string): boolean {
+  return waitlistStore.isWaiting(patientId, doctorId, dateKey);
+}
+
 let waitlistCounter = 0;
 
 export class WaitlistStore {
@@ -121,6 +147,17 @@ export class WaitlistStore {
       .sort((a, b) => a.createdAt - b.createdAt);
   }
 
+  /** Is this patient already waiting (or notified) for this doctor/day? */
+  isWaiting(patientId: string, doctorId: string, dateKey: string): boolean {
+    return this.entries.some(
+      (e) =>
+        e.patientId === patientId &&
+        e.doctorId === doctorId &&
+        e.dateKey === dateKey &&
+        (e.status === "waiting" || e.status === "notified"),
+    );
+  }
+
   join(input: JoinWaitlistInput, now: Date = new Date()): WaitlistEntry {
     const doctor = getDoctor(input.doctorId);
     if (!doctor) throw new WaitlistError("not_found", `Unknown doctor: ${input.doctorId}`);
@@ -134,20 +171,10 @@ export class WaitlistStore {
     if (!availability || availability.total === 0) {
       throw new WaitlistError("not_working_day", `Doctor ${input.doctorId} does not work on ${input.dateKey}`);
     }
-    if (this.entries.some((e) => e.patientId === input.patientId && e.doctorId === input.doctorId && e.dateKey === input.dateKey && (e.status === "waiting" || e.status === "notified"))) {
+    if (this.isWaiting(input.patientId, input.doctorId, input.dateKey)) {
       throw new WaitlistError("already_waiting", `Patient already waits for ${input.doctorId} on ${input.dateKey}`);
     }
-    if (
-      appointmentStore
-        .all()
-        .some(
-          (a) =>
-            a.patientId === input.patientId &&
-            a.doctorId === input.doctorId &&
-            a.dateKey === input.dateKey &&
-            (a.status === "booked" || a.status === "checked_in"),
-        )
-    ) {
+    if (hasBookingForDay(input.patientId, input.doctorId, input.dateKey)) {
       throw new WaitlistError("already_booked", `Patient already holds a booking with ${input.doctorId} on ${input.dateKey}`);
     }
     if (availability.free > 0) {

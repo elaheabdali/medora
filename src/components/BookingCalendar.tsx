@@ -95,6 +95,8 @@ export function BookingCalendar({
   const [availability, setAvailability] = useState<Map<string, DayAvailability>>(new Map());
   const [slots, setSlots] = useState<DaySlot[]>([]);
   const [slotsKey, setSlotsKey] = useState<string | null>(null);
+  /** Waitlist pre-checks for the selected day (from the slots response). */
+  const [dayFlags, setDayFlags] = useState({ hasBooking: false, alreadyWaiting: false });
   const [selectedTime, setSelectedTime] = useState<string | null>(null);
   const [visitType, setVisitType] = useState<VisitType>(visitTypes[0] ?? "in-person");
   const [step, setStep] = useState<"pick" | "confirm" | "done">("pick");
@@ -192,11 +194,16 @@ export function BookingCalendar({
         if (cancelled) return;
         setSlots(data ? (data.slots as DaySlot[]) : []);
         setSlotsKey(selectedKey);
+        setDayFlags({
+          hasBooking: data?.hasBooking === true,
+          alreadyWaiting: data?.alreadyWaiting === true,
+        });
       })
       .catch(() => {
         if (cancelled) return;
         setSlots([]);
         setSlotsKey(selectedKey);
+        setDayFlags({ hasBooking: false, alreadyWaiting: false });
       });
     return () => {
       cancelled = true;
@@ -496,11 +503,19 @@ export function BookingCalendar({
                 })}
               </div>
             )}
-            {selectedAvail && selectedAvail.free === 0 && slots.length > 0 && (
+            {selectedAvail && selectedAvail.free === 0 && !slotsLoading && slots.length > 0 && (
               <>
                 <p className="mt-2 text-xs font-semibold text-danger">{t("fullyBooked")}</p>
                 {/* Phase 10: a full day offers the waitlist instead of a dead end. */}
-                {me?.role === "patient" && <WaitlistButton doctorId={doctorId} dateKey={selectedKey} />}
+                {me?.role === "patient" && (
+                  <WaitlistButton
+                    doctorId={doctorId}
+                    dateKey={selectedKey}
+                    disabledReason={
+                      dayFlags.hasBooking ? "already_booked" : dayFlags.alreadyWaiting ? "already_waiting" : null
+                    }
+                  />
+                )}
               </>
             )}
           </div>

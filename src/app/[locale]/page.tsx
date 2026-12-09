@@ -21,6 +21,7 @@ import { SiteHeader } from "@/components/SiteHeader";
 import { Badge, Card } from "@/components/ui/Card";
 import { ButtonLink } from "@/components/ui/Button";
 import { getEarliestSlot } from "@/lib/doctors";
+import { reviewAggregate } from "@/lib/reviews";
 import { CLINICS, DOCTORS, SPECIALTIES } from "@/lib/seed";
 
 const SPECIALTY_ICONS: Record<string, typeof HeartPulse> = {
@@ -43,7 +44,15 @@ export default async function HomePage({ params }: { params: Promise<{ locale: s
   const t = await getTranslations("Landing");
   const tf = await getTranslations("ForClinics");
   const now = new Date();
-  const featured = [...DOCTORS].sort((a, b) => b.rating - a.rating || b.reviewsCount - a.reviewsCount).slice(0, 4);
+  // Featured doctors: best live review aggregate first (real rows
+  // only — unreviewed doctors sort last, never on an invented score).
+  const featured = [...DOCTORS]
+    .sort((a, b) => {
+      const aggA = reviewAggregate(a.id);
+      const aggB = reviewAggregate(b.id);
+      return (aggB.average ?? -1) - (aggA.average ?? -1) || aggB.count - aggA.count;
+    })
+    .slice(0, 4);
 
   return (
     <>
@@ -171,12 +180,15 @@ export default async function HomePage({ params }: { params: Promise<{ locale: s
           <div className="mt-6 grid gap-4 md:grid-cols-2">
             {featured.map((doctor, i) => {
               const slot = getEarliestSlot(doctor, now);
+              const agg = reviewAggregate(doctor.id);
               return (
                 <Reveal key={doctor.id} delay={Math.min(i * 0.05, 0.2)}>
                   <DoctorCard
                     doctor={doctor}
                     earliestIso={slot?.date.toISOString() ?? null}
                     earliestTime={slot?.time ?? null}
+                    rating={agg.average}
+                    reviewsCount={agg.count}
                   />
                 </Reveal>
               );

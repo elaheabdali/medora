@@ -1,5 +1,6 @@
 import { getEarliestSlot } from "./doctors";
 import { dateKeyOf } from "./dates";
+import { reviewAggregate } from "./reviews";
 import { DOCTORS, SPECIALTIES } from "./seed";
 import type { Doctor, LocalizedText } from "./types";
 
@@ -600,12 +601,15 @@ export function scoreDoctors(input: MatchInput): ScoredDoctor[] {
       score += 10;
       reasons.push("same_city");
     }
-    if (doctor.rating >= 4.8) {
+    // Top-rated bonus from the live review aggregate (real rows
+    // only) — a doctor with no reviews yet gets no bonus.
+    const average = reviewAggregate(doctor.id).average;
+    if (average !== null && average >= 4.8) {
       score += 10;
       reasons.push("top_rated");
-    } else if (doctor.rating >= 4.5) {
+    } else if (average !== null && average >= 4.5) {
       score += 6;
-    } else if (doctor.rating >= 4.0) {
+    } else if (average !== null && average >= 4.0) {
       score += 3;
     }
     const slot = getEarliestSlot(doctor, now);
@@ -632,7 +636,12 @@ export function scoreDoctors(input: MatchInput): ScoredDoctor[] {
       earliestSlot: slot ? { dateKey: dateKeyOf(slot.date), time: slot.time } : null,
     });
   }
-  scored.sort((a, b) => b.score - a.score || b.doctor.rating - a.doctor.rating || a.doctor.feeToman - b.doctor.feeToman);
+  scored.sort(
+    (a, b) =>
+      b.score - a.score ||
+      (reviewAggregate(b.doctor.id).average ?? -1) - (reviewAggregate(a.doctor.id).average ?? -1) ||
+      a.doctor.feeToman - b.doctor.feeToman,
+  );
   return scored.slice(0, input.limit ?? 5);
 }
 
@@ -660,7 +669,9 @@ export interface TriageDoctor {
   name: LocalizedText;
   specialtyId: string;
   feeToman: number;
-  rating: number;
+  /** Live average from real reviews; null while unreviewed. */
+  rating: number | null;
+  reviewsCount: number;
   earliestDateKey: string | null;
   earliestTime: string | null;
 }
@@ -795,15 +806,19 @@ export function runTriage(input: TriageInput): TriageReply {
   const urgency = combineUrgency(symptom.urgency, severity);
   const specialty = specialtyName(symptom.specialtyId);
   const doctors = scoreDoctors({ specialtyId: symptom.specialtyId, symptomId: symptom.id, now, limit: 3 }).map(
-    (s): TriageDoctor => ({
-      id: s.doctor.id,
-      name: s.doctor.name,
-      specialtyId: s.doctor.specialtyId,
-      feeToman: s.doctor.feeToman,
-      rating: s.doctor.rating,
-      earliestDateKey: s.earliestSlot?.dateKey ?? null,
-      earliestTime: s.earliestSlot?.time ?? null,
-    }),
+    (s): TriageDoctor => {
+      const agg = reviewAggregate(s.doctor.id);
+      return {
+        id: s.doctor.id,
+        name: s.doctor.name,
+        specialtyId: s.doctor.specialtyId,
+        feeToman: s.doctor.feeToman,
+        rating: agg.average,
+        reviewsCount: agg.count,
+        earliestDateKey: s.earliestSlot?.dateKey ?? null,
+        earliestTime: s.earliestSlot?.time ?? null,
+      };
+    },
   );
   return {
     text: l(

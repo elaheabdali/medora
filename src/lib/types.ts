@@ -55,8 +55,11 @@ export interface Doctor {
   city: LocalizedText;
   insurances: string[];
   visitTypes: VisitType[];
-  rating: number;
-  reviewsCount: number;
+  /**
+   * No rating fields live on the record: every displayed review
+   * number comes from the real review rows (see lib/reviews.ts
+   * `reviewAggregate`), never from a seeded counter.
+   */
   /** Visit fee in Toman (integer money, never floats). */
   feeToman: number;
   experienceYears: number;

@@ -192,7 +192,7 @@ export function DoctorReviewsSection({ doctorId }: { doctorId: string }) {
       const res = await fetch(`/api/doctors/${doctorId}/reviews`);
       if (!res.ok) return;
       const data = (await res.json()) as {
-        average: number;
+        average: number | null;
         count: number;
         reviews: ReviewItem[];
         myReviewable: ReviewableVisit[];

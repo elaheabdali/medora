@@ -5,6 +5,7 @@ import { Link } from "@/i18n/navigation";
 import { roleHome } from "@/i18n/routing";
 import type { User } from "@/lib/users";
 import { LogoutButton } from "./LogoutButton";
+import { ThemeToggle } from "./ThemeToggle";
 import { Badge } from "./ui/Card";
 
 /**
@@ -37,7 +38,10 @@ export async function PanelShell({
             </span>
             {tc("brand")}
           </Link>
-          <LogoutButton />
+          <div className="flex items-center gap-2">
+            <ThemeToggle />
+            <LogoutButton />
+          </div>
         </div>
       </header>
 

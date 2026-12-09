@@ -1,5 +1,5 @@
 import { appointmentStore } from "./booking";
-import { getDoctor, updateDoctorRating } from "./seed";
+import { getDoctor } from "./seed";
 
 /**
  * Doctor reviews (Phase 10) — verified-visit-only ratings, the same
@@ -8,12 +8,11 @@ import { getDoctor, updateDoctorRating } from "./seed";
  * No completed visit, no review — so the stars on a doctor card are
  * always backed by a real visit, never an anonymous opinion.
  *
- * The seed rating / reviewsCount on each doctor is the HISTORICAL
- * baseline (hundreds of pre-existing reviews from before this app).
- * Every verified review folds into it incrementally — the aggregate
- * shown on cards, on the detail page and in the Phase 9 smart
- * suggestions scorer is always the live aggregate, never a stale
- * seed number.
+ * One source of truth: every displayed review number (average,
+ * count, star distribution — on cards, on the detail page, in the
+ * smart-suggestions scorer) is computed from the real review rows
+ * below. There is no seeded baseline: a doctor with no reviews yet
+ * shows no average at all, never an invented one.
  */
 
 export interface DoctorReview {
@@ -58,6 +57,23 @@ export function validateReviewInput(input: { rating: unknown; comment?: unknown 
     return "invalid_comment";
   }
   return undefined;
+}
+
+/**
+ * The live review aggregate for one doctor — computed from real
+ * review rows only. `average` is null while the doctor has no
+ * reviews yet, so callers show "no reviews yet" instead of an
+ * invented number. `distribution` counts per star value, index 0 =
+ * 1★ … index 4 = 5★; its entries always sum to `count`.
+ */
+export interface ReviewAggregate {
+  count: number;
+  average: number | null;
+  distribution: [number, number, number, number, number];
+}
+
+export function emptyAggregate(): ReviewAggregate {
+  return { count: 0, average: null, distribution: [0, 0, 0, 0, 0] };
 }
 
 export interface AddReviewInput {
@@ -116,11 +132,32 @@ export class ReviewStore {
   }
 
   /**
+   * The live aggregate for one doctor, from this store's rows only.
+   * The header count, the summary count and the distribution total
+   * all come from this one call, so they can never disagree.
+   */
+  aggregate(doctorId: string): ReviewAggregate {
+    const rows = this.listForDoctor(doctorId);
+    const distribution: [number, number, number, number, number] = [0, 0, 0, 0, 0];
+    let sum = 0;
+    for (const row of rows) {
+      distribution[row.rating - 1] += 1;
+      sum += row.rating;
+    }
+    return {
+      count: rows.length,
+      average: rows.length === 0 ? null : sum / rows.length,
+      distribution,
+    };
+  }
+
+  /**
    * Add a verified review. Eligibility is enforced here, in one
    * place, so the API route and the tests share the same rules:
    * doctor + appointment exist, the appointment belongs to the
    * patient, the visit is completed, and the visit has no review yet.
-   * The doctor's live aggregate is folded in the same write.
+   * The aggregate is derived live from the stored rows (see
+   * `aggregate`), never folded into a stored counter.
    */
   add(input: AddReviewInput, now: Date = new Date()): DoctorReview {
     const invalid = validateReviewInput({ rating: input.rating, comment: input.comment });
@@ -152,12 +189,6 @@ export class ReviewStore {
       createdAt: now.getTime(),
     };
     this.reviews.push(review);
-    // Fold the new stars into the live aggregate (seed baseline +
-    // every verified review so far), full float precision — the UI
-    // formats with toFixed(1), the scorer reads the raw value.
-    const newCount = doctor.reviewsCount + 1;
-    const newRating = (doctor.rating * doctor.reviewsCount + input.rating) / newCount;
-    updateDoctorRating(input.doctorId, newRating, newCount);
     this.changed();
     return review;
   }
@@ -169,3 +200,8 @@ export class ReviewStore {
  */
 const reviewsGlobal = globalThis as unknown as { __medoraReviews?: ReviewStore };
 export const reviewStore: ReviewStore = (reviewsGlobal.__medoraReviews ??= new ReviewStore());
+
+/** The live aggregate for one doctor, from the shared store's rows. */
+export function reviewAggregate(doctorId: string): ReviewAggregate {
+  return reviewStore.aggregate(doctorId);
+}

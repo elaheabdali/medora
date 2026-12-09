@@ -7,6 +7,7 @@ import { SiteFooter } from "@/components/SiteFooter";
 import { SiteHeader } from "@/components/SiteHeader";
 import { Badge, Card } from "@/components/ui/Card";
 import { formatFee } from "@/lib/dates";
+import { reviewAggregate } from "@/lib/reviews";
 import { getClinic, getDoctor, getSpecialty, insuranceName } from "@/lib/seed";
 import { Link } from "@/i18n/navigation";
 
@@ -25,6 +26,8 @@ export default async function DoctorDetailPage({
   const td = await getTranslations("Doctors");
   const specialty = getSpecialty(doctor.specialtyId);
   const clinic = getClinic(doctor.clinicId);
+  // Live review numbers (real rows only — see lib/reviews.ts).
+  const agg = reviewAggregate(doctor.id);
   const initials = doctor.name.en.replace("Dr. ", "").split(" ").map((p) => p[0]).slice(0, 2).join("");
 
   return (
@@ -57,10 +60,16 @@ export default async function DoctorDetailPage({
                   <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
                     <span className="flex items-center gap-1">
                       <Star className="h-4 w-4 fill-accent text-accent" />
-                      <strong className="text-foreground">{doctor.rating.toFixed(1)}</strong>
-                      <span>
-                        ({doctor.reviewsCount} {t("reviews")})
-                      </span>
+                      {agg.average === null ? (
+                        <span>{td("noReviews")}</span>
+                      ) : (
+                        <>
+                          <strong className="text-foreground">{agg.average.toFixed(1)}</strong>
+                          <span>
+                            ({agg.count} {t("reviews")})
+                          </span>
+                        </>
+                      )}
                     </span>
                     <span className="flex items-center gap-1">
                       <Clock className="h-4 w-4 text-primary" />

@@ -90,6 +90,38 @@ test.describe("verified reviews", () => {
     await expect(page.getByText("نظرهای بیماران")).toBeVisible();
   });
 
+  test("header, summary and distribution agree after a review", async ({ page }) => {
+    // The live 412-vs-413 bug: the header showed a seeded count while
+    // the summary counted real rows. All three numbers must now come
+    // from the same aggregate — one real review, average 5.
+    const api = await page.request.get(`/api/doctors/${SARA_ID}/reviews`);
+    expect(api.ok()).toBeTruthy();
+    const body = (await api.json()) as { average: number | null; count: number; reviews: { rating: number }[] };
+    expect(body.count).toBe(1);
+    expect(body.average).toBe(5);
+    expect(body.reviews).toHaveLength(1);
+
+    await page.goto(`/fa/doctors/${SARA_ID}`);
+    // Header (detail-page card): "5.0 (1 نظر)".
+    const header = page.locator("h1").locator("..");
+    await expect(header.getByText("(1 نظر)")).toBeVisible();
+    // Summary block inside the reviews card: "1 نظر".
+    const reviewsCard = page.locator("h2", { hasText: "نظرهای بیماران" }).locator("..");
+    await expect(reviewsCard.getByText("1 نظر")).toBeVisible();
+    // Distribution rows: five rows, the 5★ row counts 1, the rest 0.
+    const rows = reviewsCard.locator(".max-w-xs > div");
+    await expect(rows).toHaveCount(5);
+    let total = 0;
+    for (let i = 0; i < 5; i++) {
+      const row = rows.nth(i);
+      const stars = Number(((await row.locator("span").first().textContent()) ?? "").replace(/\D/g, ""));
+      const count = Number(((await row.locator("span").last().textContent()) ?? "").trim());
+      total += count;
+      expect(count).toBe(stars === 5 ? 1 : 0);
+    }
+    expect(total).toBe(body.count);
+  });
+
   test("a review for a visit that is not completed is rejected (409)", async ({ page }) => {
     // Book a fresh Sara slot (booked, not completed), review it, clean up.
     const { dateKey, slots } = await findEmptyFutureDay(page);
@@ -188,6 +220,55 @@ test.describe("waitlist", () => {
       await ctx2.close();
     }
   });
+
+  test("a patient who already holds a booking on a full day cannot join from the calendar", async ({ page }) => {
+    // The live Dec 9 case: patient 1 already holds the day, so the
+    // join button must be disabled with the reason — not a clickable
+    // button whose only possible answer is a silent rejection.
+    const { dateKey, slots } = await findEmptyFutureDay(page);
+    const bookingIds: string[] = [];
+    try {
+      for (const time of slots) {
+        const res = await page.request.post("/api/appointments", {
+          data: { doctorId: SARA_ID, date: dateKey, time, visitType: "in-person" },
+        });
+        expect(res.ok(), `booking ${time} on ${dateKey}`).toBeTruthy();
+        bookingIds.push(((await res.json()) as { appointment: { id: string } }).appointment.id);
+      }
+
+      // The API rejects the join outright.
+      const rejected = await page.request.post("/api/waitlist", { data: { doctorId: SARA_ID, dateKey } });
+      expect(rejected.status()).toBe(409);
+      expect(((await rejected.json()) as { error?: string }).error).toBe("already_booked");
+
+      // And the calendar shows the reason up front, with the button disabled.
+      await page.goto(`/fa/doctors/${SARA_ID}`);
+      const [year, month, day] = dateKey.split("-").map(Number);
+      const jalali = toJalaali(year, month, day);
+      const [ty, tm, td] = tehranTodayKey().split("-").map(Number);
+      const todayJalali = toJalaali(ty, tm, td);
+      if (jalali.jm !== todayJalali.jm || jalali.jy !== todayJalali.jy) {
+        await page.getByLabel("next month").click();
+      }
+      await page
+        .locator("button:not(.opacity-35)", { hasText: new RegExp(`^${faDayNumber(jalali.jd)}$`) })
+        .first()
+        .click();
+      await expect(page.getByText("تکمیل ظرفیت")).toBeVisible();
+      await expect(page.getByRole("button", { name: "عضویت در فهرست انتظار", exact: true })).toBeDisabled();
+      await expect(page.getByText("شما برای این روز نوبت دارید.")).toBeVisible();
+
+      // No entry was created by the attempt.
+      const list = await page.request.get("/api/waitlist");
+      expect(list.ok()).toBeTruthy();
+      const entries = ((await list.json()) as { entries: unknown[] }).entries;
+      expect(entries).toHaveLength(0);
+    } finally {
+      for (const id of bookingIds) {
+        await page.request.post(`/api/appointments/${id}/cancel`);
+      }
+    }
+  });
 });
 
 test.describe("clinic analytics", () => {
@@ -221,6 +302,22 @@ test.describe("clinic analytics", () => {
 test.describe("dark mode", () => {
   test("the header toggle switches theme and it persists across reload", async ({ page }) => {
     await page.goto("/fa");
+    const html = page.locator("html");
+    await expect(html).not.toHaveClass(/dark/);
+    await page.getByRole("button", { name: "Dark mode" }).click();
+    await expect(html).toHaveClass(/dark/);
+    await page.reload();
+    await expect(html).toHaveClass(/dark/);
+    await page.getByRole("button", { name: "Light mode" }).click();
+    await expect(html).not.toHaveClass(/dark/);
+  });
+});
+
+test.describe("panel theme toggle", () => {
+  test.use({ storageState: PATIENT_AUTH });
+
+  test("the panel header has the same theme toggle, and it persists", async ({ page }) => {
+    await page.goto("/fa/panel/patient");
     const html = page.locator("html");
     await expect(html).not.toHaveClass(/dark/);
     await page.getByRole("button", { name: "Dark mode" }).click();

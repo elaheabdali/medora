@@ -113,8 +113,6 @@ function createDoctors(): Doctor[] {
     city: { fa: "تهران", en: "Tehran" },
     insurances: ["tamin", "khadamat", "dana"],
     visitTypes: ["in-person", "online"],
-    rating: 4.9,
-    reviewsCount: 412,
     feeToman: 350000,
     experienceYears: 14,
     bio: {
@@ -133,8 +131,6 @@ function createDoctors(): Doctor[] {
     city: { fa: "تهران", en: "Tehran" },
     insurances: ["tamin", "niroo"],
     visitTypes: ["in-person"],
-    rating: 4.7,
-    reviewsCount: 268,
     feeToman: 300000,
     experienceYears: 11,
     bio: {
@@ -153,8 +149,6 @@ function createDoctors(): Doctor[] {
     city: { fa: "تهران", en: "Tehran" },
     insurances: ["khadamat", "asia"],
     visitTypes: ["in-person", "online"],
-    rating: 4.8,
-    reviewsCount: 531,
     feeToman: 280000,
     experienceYears: 9,
     bio: {
@@ -173,8 +167,6 @@ function createDoctors(): Doctor[] {
     city: { fa: "مشهد", en: "Mashhad" },
     insurances: ["tamin", "khadamat"],
     visitTypes: ["in-person", "online"],
-    rating: 4.9,
-    reviewsCount: 689,
     feeToman: 220000,
     experienceYears: 16,
     bio: {
@@ -193,8 +185,6 @@ function createDoctors(): Doctor[] {
     city: { fa: "مشهد", en: "Mashhad" },
     insurances: ["tamin", "dana"],
     visitTypes: ["in-person"],
-    rating: 4.6,
-    reviewsCount: 197,
     feeToman: 320000,
     experienceYears: 12,
     bio: {
@@ -213,8 +203,6 @@ function createDoctors(): Doctor[] {
     city: { fa: "اصفهان", en: "Isfahan" },
     insurances: ["asia", "dana"],
     visitTypes: ["in-person"],
-    rating: 4.7,
-    reviewsCount: 344,
     feeToman: 180000,
     experienceYears: 8,
     bio: {
@@ -233,8 +221,6 @@ function createDoctors(): Doctor[] {
     city: { fa: "اصفهان", en: "Isfahan" },
     insurances: ["khadamat"],
     visitTypes: ["online"],
-    rating: 5.0,
-    reviewsCount: 458,
     feeToman: 250000,
     experienceYears: 10,
     bio: {
@@ -253,8 +239,6 @@ function createDoctors(): Doctor[] {
     city: { fa: "تهران", en: "Tehran" },
     insurances: ["tamin", "khadamat", "niroo"],
     visitTypes: ["in-person", "online"],
-    rating: 4.5,
-    reviewsCount: 233,
     feeToman: 240000,
     experienceYears: 18,
     bio: {
@@ -273,8 +257,6 @@ function createDoctors(): Doctor[] {
     city: { fa: "اصفهان", en: "Isfahan" },
     insurances: ["khadamat", "asia"],
     visitTypes: ["in-person", "online"],
-    rating: 4.8,
-    reviewsCount: 301,
     feeToman: 330000,
     experienceYears: 13,
     bio: {
@@ -293,8 +275,6 @@ function createDoctors(): Doctor[] {
     city: { fa: "مشهد", en: "Mashhad" },
     insurances: ["tamin", "asia"],
     visitTypes: ["in-person"],
-    rating: 4.4,
-    reviewsCount: 156,
     feeToman: 260000,
     experienceYears: 7,
     bio: {
@@ -313,8 +293,6 @@ function createDoctors(): Doctor[] {
     city: { fa: "تهران", en: "Tehran" },
     insurances: ["tamin", "dana", "asia"],
     visitTypes: ["in-person", "online"],
-    rating: 4.9,
-    reviewsCount: 502,
     feeToman: 230000,
     experienceYears: 12,
     bio: {
@@ -333,8 +311,6 @@ function createDoctors(): Doctor[] {
     city: { fa: "شیراز", en: "Shiraz" },
     insurances: ["tamin", "khadamat"],
     visitTypes: ["in-person"],
-    rating: 4.6,
-    reviewsCount: 189,
     feeToman: 310000,
     experienceYears: 15,
     bio: {
@@ -353,8 +329,6 @@ function createDoctors(): Doctor[] {
     city: { fa: "تبریز", en: "Tabriz" },
     insurances: ["dana"],
     visitTypes: ["online", "in-person"],
-    rating: 4.8,
-    reviewsCount: 276,
     feeToman: 240000,
     experienceYears: 9,
     bio: {
@@ -373,8 +347,6 @@ function createDoctors(): Doctor[] {
     city: { fa: "شیراز", en: "Shiraz" },
     insurances: ["niroo", "khadamat"],
     visitTypes: ["in-person", "online"],
-    rating: 4.5,
-    reviewsCount: 142,
     feeToman: 210000,
     experienceYears: 6,
     bio: {
@@ -486,21 +458,6 @@ export function setDoctorActive(doctorId: string, active: boolean): Doctor | und
   const doctor = DOCTORS.find((d) => d.id === doctorId);
   if (!doctor) return undefined;
   doctor.active = active;
-  directoryChanged();
-  return doctor;
-}
-
-/**
- * Phase 10: fold one verified review into the doctor's live rating
- * aggregate (the seed rating/count is the historical baseline — see
- * lib/reviews.ts). The caller owns the arithmetic; this only writes
- * the record and fires the write-through hook.
- */
-export function updateDoctorRating(doctorId: string, rating: number, reviewsCount: number): Doctor | undefined {
-  const doctor = DOCTORS.find((d) => d.id === doctorId);
-  if (!doctor) return undefined;
-  doctor.rating = rating;
-  doctor.reviewsCount = reviewsCount;
   directoryChanged();
   return doctor;
 }

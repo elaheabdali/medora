@@ -38,6 +38,9 @@ interface Suggestion {
   score: number;
   reasons: MatchReason[];
   earliestSlot: { dateKey: string; time: string } | null;
+  /** Live review numbers (real rows only — see lib/reviews.ts). */
+  rating: number | null;
+  reviewsCount: number;
 }
 
 const REASON_KEYS: Record<MatchReason, string> = {
@@ -197,7 +200,9 @@ export function SmartSuggestions() {
                         </p>
                         <p className="mt-1 flex items-center gap-1 text-sm font-semibold">
                           <Star className="h-4 w-4 fill-accent text-accent" />
-                          {doctor.rating} · {doctor.reviewsCount} {td("reviews")}
+                          {suggestion.rating === null
+                            ? td("noReviews")
+                            : `${suggestion.rating.toFixed(1)} · ${suggestion.reviewsCount} ${td("reviews")}`}
                           {day && suggestion.earliestSlot
                             ? ` · ${t("suggestionsEarliest")}: ${formatDate(day, loc)} ${formatTime(suggestion.earliestSlot.time, loc)}`
                             : ""}

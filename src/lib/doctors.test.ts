@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { appointmentStore, type Appointment } from "./booking";
 import { filterDoctors, filtersToQuery, getAvailableSlots, getEarliestSlot, parseFilters, searchDoctors, sortDoctors } from "./doctors";
 import { parseDateKey, slotDateTime } from "./dates";
+import { reviewStore } from "./reviews";
 import { DOCTORS } from "./seed";
 import { EMPTY_FILTERS, type DoctorFilters } from "./types";
 
@@ -67,9 +69,42 @@ describe("filterDoctors", () => {
 });
 
 describe("sortDoctors", () => {
-  it("sorts by rating descending", () => {
-    const ratings = sortDoctors(DOCTORS, "rating", NOW).map((d) => d.rating);
-    expect(ratings).toEqual([...ratings].sort((a, b) => b - a));
+  it("sorts by the live review aggregate, unreviewed doctors last", () => {
+    // Real reviews only: Dr. Sara averages 5.0 (two 5★ visits), Dr.
+    // Ali averages 3.0 (one 3★ visit); every other seeded doctor has
+    // no reviews yet, so they sort after both.
+    let n = 0;
+    const seedCompleted = (doctorId: string, dateKey: string): Appointment => {
+      n += 1;
+      const appt: Appointment = {
+        id: `appt-sort-test-${n}`,
+        patientId: "u_patient",
+        doctorId,
+        clinicId: "pars-clinic",
+        dateKey,
+        time: "09:00",
+        visitType: "in-person",
+        status: "completed",
+        feeToman: 350000,
+        paymentStatus: "paid",
+        createdAt: NOW.getTime(),
+        updatedAt: NOW.getTime(),
+      };
+      appointmentStore.insertSeeded(appt);
+      return appt;
+    };
+    const sara1 = seedCompleted("dr-sara-mohammadi", "2026-12-01");
+    const sara2 = seedCompleted("dr-sara-mohammadi", "2026-12-02");
+    const ali1 = seedCompleted("dr-ali-rezaei", "2026-12-03");
+    reviewStore.add({ doctorId: "dr-sara-mohammadi", patientId: "u_patient", appointmentId: sara1.id, rating: 5 }, NOW);
+    reviewStore.add({ doctorId: "dr-sara-mohammadi", patientId: "u_patient", appointmentId: sara2.id, rating: 5 }, NOW);
+    reviewStore.add({ doctorId: "dr-ali-rezaei", patientId: "u_patient", appointmentId: ali1.id, rating: 3 }, NOW);
+
+    const sorted = sortDoctors(DOCTORS, "rating", NOW).map((d) => d.id);
+    expect(sorted[0]).toBe("dr-sara-mohammadi");
+    expect(sorted.indexOf("dr-ali-rezaei")).toBe(1);
+    // Every doctor after Ali has no reviews at all.
+    expect(sorted.slice(2).length).toBe(DOCTORS.length - 2);
   });
 
   it("sorts by fee ascending and descending", () => {

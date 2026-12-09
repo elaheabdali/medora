@@ -33,7 +33,9 @@ interface TriageDoctor {
   name: LocalizedText;
   specialtyId: string;
   feeToman: number;
-  rating: number;
+  /** Live average from real reviews; null while unreviewed. */
+  rating: number | null;
+  reviewsCount: number;
   earliestDateKey: string | null;
   earliestTime: string | null;
 }
@@ -199,7 +201,8 @@ export function AiTriageChat() {
                       <div key={doctor.id} className="rounded-xl bg-background p-3">
                         <p className="font-bold">{doctor.name[loc]}</p>
                         <p className="mt-0.5 text-xs text-muted">
-                          {formatFee(doctor.feeToman, loc)} · ★ {doctor.rating}
+                          {formatFee(doctor.feeToman, loc)} · ★{" "}
+                          {doctor.rating === null ? "—" : doctor.rating.toFixed(1)}
                           {day && doctor.earliestTime
                             ? ` · ${formatDate(day, loc)} ${formatTime(doctor.earliestTime, loc)}`
                             : ""}

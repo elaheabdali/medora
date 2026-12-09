@@ -7,6 +7,7 @@ import {
   scoreDoctors,
   type ScoredDoctor,
 } from "@/lib/ai";
+import { reviewAggregate } from "@/lib/reviews";
 
 /**
  * Shared helpers for the Phase 9 AI API routes.
@@ -82,12 +83,18 @@ export function presentScoredDoctor(scored: ScoredDoctor): {
   score: number;
   reasons: ScoredDoctor["reasons"];
   earliestSlot: ScoredDoctor["earliestSlot"];
+  /** Live review numbers (real rows only — see lib/reviews.ts). */
+  rating: number | null;
+  reviewsCount: number;
 } {
+  const agg = reviewAggregate(scored.doctor.id);
   return {
     doctor: scored.doctor,
     score: scored.score,
     reasons: scored.reasons,
     earliestSlot: scored.earliestSlot,
+    rating: agg.average,
+    reviewsCount: agg.count,
   };
 }
 

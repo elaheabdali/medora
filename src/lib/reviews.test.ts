@@ -1,11 +1,12 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { appointmentStore, type Appointment } from "./booking";
 import { parseDateKey, slotDateTime } from "./dates";
 import { ReviewError, ReviewStore } from "./reviews";
 import { getDoctor } from "./seed";
 
-// Dr. Sara Mohammadi (pars-clinic): rating 4.9, 412 reviews in the
-// seed — the historical baseline every new review folds into.
+// Dr. Sara Mohammadi (pars-clinic) and Dr. Ali Rezaei — the aggregate
+// under test is computed from the real review rows in each fresh
+// ReviewStore below, never from a seeded baseline.
 const SARA_ID = "dr-sara-mohammadi";
 const PATIENT = "u_patient";
 const OTHER_PATIENT = "u_other_patient";
@@ -15,33 +16,7 @@ const SAT = "2026-12-05";
 const at = (time: string): Date => slotDateTime(parseDateKey(SAT) as Date, time);
 const NOW = at("08:00");
 
-const saraBefore = (() => {
-  const d = getDoctor(SARA_ID);
-  if (!d) throw new Error("seed doctor missing");
-  return { rating: d.rating, reviewsCount: d.reviewsCount };
-})();
-
 const ALI_ID = "dr-ali-rezaei";
-const aliBefore = (() => {
-  const d = getDoctor(ALI_ID);
-  if (!d) throw new Error("seed doctor missing");
-  return { rating: d.rating, reviewsCount: d.reviewsCount };
-})();
-
-afterEach(() => {
-  // Tests that fold a review into a doctor's aggregate restore the
-  // seed baseline, so no test sees another test's stars.
-  for (const [id, before] of [
-    [SARA_ID, saraBefore],
-    [ALI_ID, aliBefore],
-  ] as const) {
-    const d = getDoctor(id);
-    if (d) {
-      d.rating = before.rating;
-      d.reviewsCount = before.reviewsCount;
-    }
-  }
-});
 
 let seedCounter = 0;
 
@@ -97,7 +72,7 @@ describe("review validation", () => {
 });
 
 describe("verified-visit eligibility", () => {
-  it("accepts a review for a completed visit and folds it into the live aggregate", () => {
+  it("accepts a review for a completed visit and it enters the live aggregate", () => {
     const store = new ReviewStore();
     const completed = seedAppointment();
     const review = store.add(
@@ -106,9 +81,14 @@ describe("verified-visit eligibility", () => {
     );
     expect(review.rating).toBe(5);
     expect(review.comment).toBe("Very kind and thorough.");
-    const doctor = getDoctor(SARA_ID);
-    expect(doctor?.reviewsCount).toBe(saraBefore.reviewsCount + 1);
-    expect(doctor?.rating).toBeCloseTo((saraBefore.rating * saraBefore.reviewsCount + 5) / (saraBefore.reviewsCount + 1), 10);
+    // The aggregate comes from the real rows only: one review, average 5.
+    expect(store.aggregate(SARA_ID)).toEqual({
+      count: 1,
+      average: 5,
+      distribution: [0, 0, 0, 0, 1],
+    });
+    // Adding a review never mutates the doctor record itself.
+    expect(getDoctor(SARA_ID)).toBeDefined();
   });
 
   it("refuses a review when the visit is not completed", () => {
@@ -171,5 +151,34 @@ describe("verified-visit eligibility", () => {
     store.add({ doctorId: ALI_ID, patientId: PATIENT, appointmentId: first.id, rating: 5 }, at("08:00"));
     store.add({ doctorId: ALI_ID, patientId: PATIENT, appointmentId: second.id, rating: 4 }, at("08:01"));
     expect(store.listForDoctor(ALI_ID).map((r) => r.rating)).toEqual([4, 5]);
+  });
+});
+
+describe("reviewAggregate (one source of truth)", () => {
+  it("reports no average for a doctor with no reviews yet", () => {
+    const store = new ReviewStore();
+    expect(store.aggregate(SARA_ID)).toEqual({
+      count: 0,
+      average: null,
+      distribution: [0, 0, 0, 0, 0],
+    });
+  });
+
+  it("derives average, count and distribution from the real rows only", () => {
+    const store = new ReviewStore();
+    const first = seedAppointment({ doctorId: ALI_ID, dateKey: "2026-12-03" });
+    const second = seedAppointment({ doctorId: ALI_ID, dateKey: "2026-12-02" });
+    const third = seedAppointment({ doctorId: ALI_ID, dateKey: "2026-12-01" });
+    store.add({ doctorId: ALI_ID, patientId: PATIENT, appointmentId: first.id, rating: 5 }, NOW);
+    store.add({ doctorId: ALI_ID, patientId: PATIENT, appointmentId: second.id, rating: 4 }, NOW);
+    store.add({ doctorId: ALI_ID, patientId: PATIENT, appointmentId: third.id, rating: 4 }, NOW);
+    const agg = store.aggregate(ALI_ID);
+    expect(agg.count).toBe(3);
+    expect(agg.average).toBeCloseTo(13 / 3, 10);
+    expect(agg.distribution).toEqual([0, 0, 0, 2, 1]);
+    // The regression behind the live 412-vs-413 bug: the header count,
+    // the summary count and the distribution total must all agree.
+    expect(store.listForDoctor(ALI_ID)).toHaveLength(agg.count);
+    expect(agg.distribution.reduce((a, b) => a + b, 0)).toBe(agg.count);
   });
 });

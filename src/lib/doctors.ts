@@ -1,5 +1,6 @@
 import { appointmentStore, generateAvailableSlots } from "./booking";
 import { dateKeyOf } from "./dates";
+import { reviewAggregate } from "./reviews";
 import { CLINICS, DOCTORS } from "./seed";
 import { EMPTY_FILTERS, type Doctor, type DoctorFilters, type SortKey } from "./types";
 
@@ -81,8 +82,16 @@ export function filterDoctors(doctors: Doctor[], filters: DoctorFilters): Doctor
 export function sortDoctors(doctors: Doctor[], sort: SortKey, now: Date): Doctor[] {
   const sorted = [...doctors];
   switch (sort) {
-    case "rating":
-      return sorted.sort((a, b) => b.rating - a.rating || b.reviewsCount - a.reviewsCount);
+    case "rating": {
+      // Rank by the live review aggregate (real rows only): average
+      // first, review count as the tie-break. A doctor with no
+      // reviews yet has no average and sorts last.
+      const key = (d: Doctor): [number, number] => {
+        const agg = reviewAggregate(d.id);
+        return [agg.average ?? -1, agg.count];
+      };
+      return sorted.sort((a, b) => key(b)[0] - key(a)[0] || key(b)[1] - key(a)[1]);
+    }
     case "fee-asc":
       return sorted.sort((a, b) => a.feeToman - b.feeToman);
     case "fee-desc":

@@ -13,15 +13,23 @@ import { Badge } from "./ui/Card";
  * Doctor card used by discovery and the landing's featured section.
  * The earliest slot is computed on the server and passed in as ISO so the
  * card stays a pure render (no client-side date drift between locales).
+ * The rating props are the live aggregate from the real review rows
+ * (see lib/reviews.ts) — a doctor with no reviews yet passes
+ * rating null and the card says so instead of showing an invented
+ * number.
  */
 export function DoctorCard({
   doctor,
   earliestIso,
   earliestTime,
+  rating,
+  reviewsCount,
 }: {
   doctor: Doctor;
   earliestIso: string | null;
   earliestTime: string | null;
+  rating: number | null;
+  reviewsCount: number;
 }) {
   const t = useTranslations("Doctors");
   const locale = useLocale() as "fa" | "en";
@@ -61,10 +69,16 @@ export function DoctorCard({
           <p className="mt-0.5 text-sm text-primary">{specialty.name[locale]}</p>
           <p className="mt-1 flex items-center gap-1 text-xs text-muted">
             <Star className="h-3.5 w-3.5 fill-accent text-accent" />
-            <span className="font-bold text-foreground">{doctor.rating.toFixed(1)}</span>
-            <span>
-              ({doctor.reviewsCount} {t("reviews")})
-            </span>
+            {rating === null ? (
+              <span>{t("noReviews")}</span>
+            ) : (
+              <>
+                <span className="font-bold text-foreground">{rating.toFixed(1)}</span>
+                <span>
+                  ({reviewsCount} {t("reviews")})
+                </span>
+              </>
+            )}
             <span aria-hidden>·</span>
             <span>
               {doctor.experienceYears} {t("yearsExp")}

@@ -14,6 +14,8 @@ import {
   SYMPTOMS,
   type TriageMessage,
 } from "./ai";
+import { appointmentStore, type Appointment } from "./booking";
+import { reviewStore } from "./reviews";
 import { setDoctorActive } from "./seed";
 
 /** Monday 2026-12-07, 05:00 UTC = 08:30 Tehran — Dr. Sara's Monday morning slots are still free. */
@@ -222,8 +224,10 @@ describe("scoreDoctors", () => {
   });
 
   it("boosts a doctor when their insurance and city match", () => {
-    const withMatch = scoreDoctors({ insuranceId: "tamin", cityId: "tehran", now: NOW });
-    const withoutMatch = scoreDoctors({ now: NOW });
+    // Limit high enough that Dr. Sara is ranked in both calls even
+    // with no reviews yet (no top-rated bonus without real reviews).
+    const withMatch = scoreDoctors({ insuranceId: "tamin", cityId: "tehran", now: NOW, limit: 20 });
+    const withoutMatch = scoreDoctors({ now: NOW, limit: 20 });
     const saraWith = withMatch.find((s) => s.doctor.id === "dr-sara-mohammadi");
     const saraWithout = withoutMatch.find((s) => s.doctor.id === "dr-sara-mohammadi");
     expect(saraWith).toBeDefined();
@@ -257,6 +261,38 @@ describe("scoreDoctors", () => {
     expect(ranked).toHaveLength(3);
     expect(ranked[0]!.score).toBeGreaterThanOrEqual(ranked[1]!.score);
     expect(ranked[1]!.score).toBeGreaterThanOrEqual(ranked[2]!.score);
+  });
+
+  it("awards the top-rated bonus only from real reviews", () => {
+    // Last in this describe: no review exists yet, so Dr. Sara gets
+    // no top-rated bonus even though she used to carry a 4.9 seed.
+    const before = scoreDoctors({ specialtyId: "cardiology", now: NOW, limit: 20 }).find(
+      (s) => s.doctor.id === "dr-sara-mohammadi",
+    );
+    expect(before?.reasons).not.toContain("top_rated");
+    // One verified 5★ review (a completed visit in the past) → a
+    // 5.0 live average, and exactly the +10 top-rated bonus.
+    const completed: Appointment = {
+      id: "appt-ai-test-sara",
+      patientId: "u_patient",
+      doctorId: "dr-sara-mohammadi",
+      clinicId: "pars-clinic",
+      dateKey: "2026-12-05",
+      time: "09:00",
+      visitType: "in-person",
+      status: "completed",
+      feeToman: 350000,
+      paymentStatus: "paid",
+      createdAt: NOW.getTime(),
+      updatedAt: NOW.getTime(),
+    };
+    appointmentStore.insertSeeded(completed);
+    reviewStore.add({ doctorId: "dr-sara-mohammadi", patientId: "u_patient", appointmentId: completed.id, rating: 5 }, NOW);
+    const after = scoreDoctors({ specialtyId: "cardiology", now: NOW, limit: 20 }).find(
+      (s) => s.doctor.id === "dr-sara-mohammadi",
+    );
+    expect(after?.reasons).toContain("top_rated");
+    expect(after!.score).toBe((before?.score ?? 0) + 10);
   });
 });
 
