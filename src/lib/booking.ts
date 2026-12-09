@@ -106,14 +106,29 @@ export interface Appointment {
  * load, or who navigated away mid-payment, always has a way back to
  * the pay link. Without this a "pending" appointment showed no pay
  * button at all and its fee could never be paid.
+ *
+ * A past slot is never payable: the visit is missed, not merely
+ * unpaid — it can neither be attended nor paid for after its Tehran
+ * slot has passed. There is no missed/expired status, so a past
+ * booked appointment stays "booked" in the store and shows as
+ * history; only the pay action is suppressed (the patient list and
+ * the payment service share this one rule).
  */
-export function isPayableAppointment(appointment: Pick<Appointment, "status" | "paymentStatus">): boolean {
-  return (
-    (appointment.status === "booked" || appointment.status === "checked_in") &&
-    (appointment.paymentStatus === "unpaid" ||
-      appointment.paymentStatus === "failed" ||
-      appointment.paymentStatus === "pending")
-  );
+export function isPayableAppointment(
+  appointment: Pick<Appointment, "status" | "paymentStatus" | "dateKey" | "time">,
+  now: Date = new Date(),
+): boolean {
+  if (appointment.status !== "booked" && appointment.status !== "checked_in") return false;
+  if (
+    appointment.paymentStatus !== "unpaid" &&
+    appointment.paymentStatus !== "failed" &&
+    appointment.paymentStatus !== "pending"
+  ) {
+    return false;
+  }
+  const day = parseDateKey(appointment.dateKey);
+  if (!day) return false;
+  return slotDateTime(day, appointment.time).getTime() > now.getTime();
 }
 
 /** Public shape returned by the API (doctor/clinic names resolved by UI). */

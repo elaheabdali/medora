@@ -1,10 +1,11 @@
 import { appointmentStore, type Appointment } from "./booking";
-import { addDays, clinicWeekday, dateKeyOf, parseDateKey, slotDateTime, timeKeyOf } from "./dates";
+import { addDays, clinicWeekday, dateKeyOf, slotDateTime, timeKeyOf } from "./dates";
 import {
   documentStore,
   notificationStore,
   profileStore,
   recordStore,
+  upcomingAppointments,
   VISIT_APPOINTMENT_ID,
   type PatientNotification,
 } from "./patient";
@@ -441,18 +442,29 @@ export function notifyVisitEnded(appointment: Appointment, durationMs?: number):
  * appointment. Called when the patient opens the notifications feed or
  * connects to the SSE stream, so the reminder is demonstrably delivered
  * on connect without a background scheduler (single-instance demo).
+ * The "next" appointment is the same Tehran-anchored, soonest-first
+ * definition the dashboard uses (upcomingAppointments) — so the
+ * reminder is for the patient's next real booking, never for the demo
+ * visit seed the panel re-seeds ~5 minutes ahead. Cross-instance
+ * duplicates are stopped by the read-through the feed/SSE routes run
+ * before this call (refreshNotificationsForPatient); the feed's render
+ * dedupe collapses copies that already exist in Neon.
  */
 export function ensureUpcomingReminder(patientId: string, now: Date = new Date()): PatientNotification | undefined {
   ensurePatientSeed(now);
-  const upcoming = appointmentStore
-    .listForPatient(patientId)
-    .filter((a) => {
-      if (a.status !== "booked") return false;
-      const day = parseDateKey(a.dateKey);
-      return day ? slotDateTime(day, a.time) > now : false;
-    })
-    .sort((a, b) => a.dateKey.localeCompare(b.dateKey) || a.time.localeCompare(b.time));
-  const next = upcoming[0];
+  // upcomingAppointments() is the same Tehran-anchored, soonest-first
+  // definition the dashboard uses — and it excludes the demo visit
+  // seed, so the reminder is for the patient's next real booking,
+  // never for the room fixture the panel re-seeds ~5 minutes ahead.
+  // Store rows carry dateKey; the helper reads the panel view's
+  // `date`, so map first, then resolve the winner back to its row
+  // for the notification text.
+  const nextView = upcomingAppointments(
+    appointmentStore.listForPatient(patientId).map((a) => ({ ...a, date: a.dateKey })),
+    now,
+  )[0];
+  if (!nextView) return undefined;
+  const next = appointmentStore.getById(nextView.id ?? "");
   if (!next) return undefined;
   if (notificationStore.hasReminderFor(patientId, next.id)) return undefined;
   const { doctorFa, doctorEn, when } = appointmentText(next);

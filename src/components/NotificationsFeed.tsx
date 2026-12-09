@@ -2,8 +2,9 @@
 
 import { Bell, CheckCheck } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { filterNotifications, type NotificationFilter } from "@/lib/patient-tabs";
+import { filterNotifications, resolveNotificationFilter, type NotificationFilter } from "@/lib/patient-tabs";
 import { Badge, Card } from "./ui/Card";
 import { Button } from "./ui/Button";
 
@@ -33,14 +34,28 @@ export function NotificationsFeed() {
   const t = useTranslations("Patient");
   const locale = useLocale();
   const loc = locale as "fa" | "en";
+  const searchParams = useSearchParams();
+  const pathname = usePathname();
+  const router = useRouter();
   const [items, setItems] = useState<PatientNotification[] | null>(null);
   const [live, setLive] = useState(false);
   const sourceRef = useRef<EventSource | null>(null);
 
-  // Phase 11: All / Unread / Read filter — the unread items used to
-  // drown in the full feed. "All" stays the default so nothing is
-  // hidden on first open.
-  const [filter, setFilter] = useState<NotificationFilter>("all");
+  // Phase 11 follow-up: the All / Unread / Read filter is URL state
+  // (?filter=…), like the tab itself (?tab=…), so a reload restores
+  // it instead of resetting to All. The setter preserves the other
+  // params (tab). A value from the appointments tab ("past" /
+  // "upcoming") resolves to the "all" default — each tab only ever
+  // reads values in its own domain.
+  const filter = resolveNotificationFilter(searchParams.get("filter"));
+  const setFilter = useCallback(
+    (next: NotificationFilter) => {
+      const params = new URLSearchParams(searchParams.toString());
+      params.set("filter", next);
+      router.replace(`${pathname}?${params.toString()}`, { scroll: false });
+    },
+    [pathname, router, searchParams],
+  );
   const unread = items?.filter((n) => !n.read).length ?? 0;
   const readCount = items?.filter((n) => n.read).length ?? 0;
   const visible = items === null ? null : filterNotifications(items, filter);

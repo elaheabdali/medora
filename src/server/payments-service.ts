@@ -1,4 +1,4 @@
-import { appointmentStore, type Appointment } from "@/lib/booking";
+import { appointmentStore, isPayableAppointment, type Appointment } from "@/lib/booking";
 import { notifyPaymentEvent } from "@/lib/patient-seed";
 import {
   BillingError,
@@ -76,6 +76,15 @@ export async function initiateVisitPayment(
   }
   if (appointment.paymentStatus === "refunded") {
     throw new BillingError("not_payable", `Appointment ${appointmentId} was refunded`);
+  }
+  // A past slot can never be attended, so its fee is not payable —
+  // the patient list hides the pay button for past slots (the same
+  // isPayableAppointment rule), and the service enforces it for
+  // direct API calls too. The specific codes above still win for
+  // cancelled/completed/paid/refunded, so reaching this check with
+  // an unpayable appointment can only mean its slot has passed.
+  if (!isPayableAppointment(appointment)) {
+    throw new BillingError("not_payable", `Appointment ${appointmentId} is in the past`);
   }
 
   // Reuse the open intent for this appointment (double click, payer

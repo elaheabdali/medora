@@ -59,14 +59,16 @@ import { getPrisma } from "./db";
  * read-through exists: appointment reads on the slots, booking and
  * panel paths refresh the concerned rows from Neon first (see
  * refreshAppointmentsForDoctorDay / refreshAppointmentsForPatient),
- * and payment intents read through by authority. Other stores still
- * diverge until restart, and a crash between a fire-and-forget
- * mutation and its write-through can still lose that write (the
- * appointment mutations await flushDbWritesStrict instead, so their
- * success means durable). For a portfolio demo with one fra1
- * function region that is the right trade-off; the schema already
- * carries the invariants (unique idempotency keys, the partial
- * no-overlap index) for a future per-request adapter.
+ * notification reads refresh the patient's rows before the reminder
+ * check (see refreshNotificationsForPatient), and payment intents
+ * read through by authority. Other stores still diverge until
+ * restart, and a crash between a fire-and-forget mutation and its
+ * write-through can still lose that write (the appointment
+ * mutations await flushDbWritesStrict instead, so their success
+ * means durable). For a portfolio demo with one fra1 function region
+ * that is the right trade-off; the schema already carries the
+ * invariants (unique idempotency keys, the partial no-overlap
+ * index) for a future per-request adapter.
  */
 
 /* ------------------------------------------------------------------ */
@@ -172,6 +174,36 @@ export async function refreshAppointmentsForPatient(patientId: string): Promise<
   if (!prisma) return;
   const rows = await prisma.appointment.findMany({ where: { patientId } });
   for (const row of rows) appointmentStore.refresh(toAppointment(row));
+}
+
+/**
+ * Read-through for a patient's notifications (the duplicate-reminder
+ * half of the Dec 9 feed: the reminder is created on every feed open
+ * / SSE connect and deduplicated against the serving instance's
+ * memory only, so an instance that booted before another instance
+ * minted the reminder mints a second copy with a new id). Neon is
+ * the durable record: refresh the patient's rows into the cache
+ * before the reminder check, so hasReminderFor sees a reminder
+ * another instance already persisted. Returns silently when no
+ * database is configured (memory-only mode: the cache is the whole
+ * truth, there is nothing to refresh from).
+ */
+export async function refreshNotificationsForPatient(patientId: string): Promise<void> {
+  const prisma = getPrisma();
+  if (!prisma) return;
+  const rows = await prisma.notification.findMany({ where: { patientId } });
+  for (const row of rows) {
+    notificationStore.restore({
+      id: row.id,
+      patientId: row.patientId,
+      type: row.type as PatientNotification["type"],
+      appointmentId: row.appointmentId ?? undefined,
+      title: { fa: row.titleFa, en: row.titleEn },
+      body: { fa: row.bodyFa, en: row.bodyEn },
+      read: row.read,
+      createdAt: Number(row.createdAt),
+    });
+  }
 }
 
 /**

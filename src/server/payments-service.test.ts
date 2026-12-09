@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { appointmentStore, generateAvailableSlots } from "../lib/booking";
-import { dateKeyOf } from "../lib/dates";
+import { addDays, dateKeyOf } from "../lib/dates";
 import { notificationStore } from "../lib/patient";
 import { paymentIntentStore, paymentLedger } from "../lib/payments";
 import { getDoctor } from "../lib/seed";
@@ -126,6 +126,35 @@ describe("visit-fee payment", () => {
     const { intent } = await initiateVisitPayment(patient, appt.id, "en", ORIGIN);
     await succeed(intent.authority, intent.amount);
     await expect(initiateVisitPayment(patient, appt.id, "en", ORIGIN)).rejects.toMatchObject({ code: "already_paid" });
+  });
+
+  it("a past slot cannot be paid for, even though it is still booked and unpaid", async () => {
+    // The live Dec 9 follow-up: a still-booked yesterday appointment
+    // showed a pay button under the Past filter. The list hides the
+    // button (same isPayableAppointment rule); the service must also
+    // refuse a direct API call, because a missed visit can never be
+    // attended. The row is inserted directly: book() rightly refuses
+    // the past, and the time need not be a real working slot — the
+    // service only checks the slot instant.
+    const past = {
+      id: "appt-past-pay-test",
+      patientId: patient.id,
+      doctorId: sara.id,
+      clinicId: sara.clinicId,
+      dateKey: dateKeyOf(addDays(new Date(), -1)),
+      time: "10:00",
+      visitType: "in-person" as const,
+      status: "booked" as const,
+      feeToman: sara.feeToman,
+      paymentStatus: "unpaid" as const,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+    appointmentStore.insertSeeded(past);
+    await expect(initiateVisitPayment(patient, past.id, "en", ORIGIN)).rejects.toMatchObject({
+      code: "not_payable",
+    });
+    expect(paymentIntentStore.findInitiated("visit_fee", past.id)).toBeUndefined();
   });
 
   it("cancelling a paid appointment records exactly one refund", async () => {

@@ -2,12 +2,12 @@
 
 import { CalendarX, CheckCircle2, CreditCard, MoveRight, Star, Video, MapPin } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
-import { useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { isPayableAppointment } from "@/lib/booking";
 import { dateKeyOf, formatDate, formatTime, formatWeekday, parseDateKey } from "@/lib/dates";
 import { isPastAppointment } from "@/lib/patient";
-import { filterAppointments, type AppointmentFilter } from "@/lib/patient-tabs";
+import { filterAppointments, resolveAppointmentFilter, type AppointmentFilter } from "@/lib/patient-tabs";
 import { Badge, Card } from "./ui/Card";
 import { Button, ButtonLink } from "./ui/Button";
 import { EmptyState } from "./EmptyState";
@@ -84,16 +84,27 @@ export function MyAppointments() {
   const locale = useLocale();
   const loc = locale as "fa" | "en";
   const searchParams = useSearchParams();
+  const pathname = usePathname();
+  const router = useRouter();
   const paymentFlag = searchParams.get("payment");
 
   const [appointments, setAppointments] = useState<AppointmentView[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState(false);
 
-  // Phase 11: Upcoming / Past filter — past visits (completed,
-  // cancelled, or simply over) used to push the actionable bookings
-  // far down the list; upcoming is the default view.
-  const [filter, setFilter] = useState<AppointmentFilter>("upcoming");
+  // Phase 11 follow-up: the Upcoming / Past filter is URL state
+  // (?filter=…), like the tab itself (?tab=…), so a reload restores
+  // it instead of resetting to Upcoming. The setter preserves the
+  // other params (tab, payment).
+  const filter = resolveAppointmentFilter(searchParams.get("filter"));
+  const setFilter = useCallback(
+    (next: AppointmentFilter) => {
+      const params = new URLSearchParams(searchParams.toString());
+      params.set("filter", next);
+      router.replace(`${pathname}?${params.toString()}`, { scroll: false });
+    },
+    [pathname, router, searchParams],
+  );
   const upcomingCount = appointments ? filterAppointments(appointments, "upcoming").length : 0;
   const pastCount = appointments ? filterAppointments(appointments, "past").length : 0;
   const visible = appointments === null ? null : filterAppointments(appointments, filter);
@@ -368,7 +379,17 @@ export function MyAppointments() {
             const day = parseDateKey(a.date);
             const past = isPast(a);
             const actionable = a.status === "booked" && !past;
-            const payable = isPayableAppointment(a);
+            // Payability is the shared isPayableAppointment rule: a
+            // past slot is never payable (the visit is missed), so a
+            // still-booked yesterday appointment shows as history
+            // with no pay button — and the payment service enforces
+            // the same rule for direct API calls.
+            const payable = isPayableAppointment({
+              status: a.status,
+              paymentStatus: a.paymentStatus,
+              dateKey: a.date,
+              time: a.time,
+            });
             // Phase 7: online visits get a room entry point while the
             // appointment is live (booked/checked_in) — but not once
             // the room is closed: the API reports the same effective

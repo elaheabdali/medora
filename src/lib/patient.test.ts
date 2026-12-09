@@ -18,7 +18,7 @@ import {
   VISIT_APPOINTMENT_ID,
   type PatientProfile,
 } from "./patient";
-import { ensureUpcomingReminder, notifyAppointmentEvent } from "./patient-seed";
+import { ensureUpcomingReminder, ensureVisitSeed, notifyAppointmentEvent } from "./patient-seed";
 import { getDoctor } from "./seed";
 
 const PATIENT = "u_patient";
@@ -159,6 +159,22 @@ describe("notification store", () => {
     expect(store.countUnread(PATIENT)).toBe(1);
     expect(store.listForPatient(OTHER)[0].title.en).toBe("B");
   });
+  it("collapses duplicate next-appointment reminders to one (cross-instance copies)", () => {
+    // A stale serverless instance can mint a second copy of a
+    // reminder another instance already persisted (each copy gets
+    // its own id), so the store can hold several identical reminders
+    // for one appointment. The feed must still show each reminder
+    // once, and the unread badge must agree with the list.
+    const store = new NotificationStore();
+    const reminder = { type: "appointment_reminder" as const, appointmentId: "appt-1", title: { fa: "", en: "" }, body: { fa: "", en: "" } };
+    store.add({ patientId: PATIENT, ...reminder });
+    store.add({ patientId: PATIENT, ...reminder });
+    store.add({ patientId: PATIENT, type: "appointment_reminder", appointmentId: "appt-2", title: { fa: "", en: "" }, body: { fa: "", en: "" } });
+    // A different type for the same appointment is a different event.
+    store.add({ patientId: PATIENT, type: "appointment_booked", appointmentId: "appt-1", title: { fa: "", en: "" }, body: { fa: "", en: "" } });
+    expect(store.listForPatient(PATIENT)).toHaveLength(3);
+    expect(store.countUnread(PATIENT)).toBe(3);
+  });
   it("markRead handles one, all, and never touches another patient's items", () => {
     const store = new NotificationStore();
     const mine = store.add({ patientId: PATIENT, type: "appointment_booked", title: { fa: "", en: "" }, body: { fa: "", en: "" } });
@@ -237,6 +253,24 @@ describe("booking lifecycle → notifications (shared stores)", () => {
     expect(first?.type).toBe("appointment_reminder");
     expect(first?.appointmentId).toBe(appointment.id);
     expect(ensureUpcomingReminder(PATIENT)).toBeUndefined();
+    appointmentStore.cancel(appointment.id, PATIENT, new Date(2000, 0, 1));
+  });
+
+  it("the reminder is for the next real booking, never for the demo visit seed", () => {
+    // The panel re-seeds appt-seed-visit ~5 minutes ahead on every
+    // render; without the exclusion the reminder would be for the
+    // room fixture instead of the patient's next real appointment.
+    ensureVisitSeed();
+    const slot = nextFreeSlot();
+    const appointment = appointmentStore.book({
+      patientId: PATIENT,
+      doctorId: "dr-sara-mohammadi",
+      dateKey: slot.dateKey,
+      time: slot.time,
+      visitType: "in-person",
+    });
+    const reminder = ensureUpcomingReminder(PATIENT);
+    expect(reminder?.appointmentId).toBe(appointment.id);
     appointmentStore.cancel(appointment.id, PATIENT, new Date(2000, 0, 1));
   });
 });

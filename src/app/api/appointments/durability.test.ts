@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { appointmentStore, workingSlotsForDay, type Appointment } from "@/lib/booking";
 import { dateKeyOf } from "@/lib/dates";
+import { VISIT_APPOINTMENT_ID } from "@/lib/patient";
 import { getDoctor } from "@/lib/seed";
 import { POST as createAppointment, GET as listAppointments } from "./route";
 import { POST as cancelAppointment } from "./[id]/cancel/route";
@@ -211,6 +212,35 @@ describe("GET /api/appointments — list", () => {
     const res = await listAppointments();
     expect(res.status).toBe(200);
     expect(refreshMock).toHaveBeenCalledWith(PATIENT_ID);
+  });
+
+  it("never lists the demo visit seed (either filter)", async () => {
+    // The seed is a room fixture, not a booking the patient made: it
+    // used to sit under the Past filter with a future slot. The room
+    // itself still works via its direct URL — the room routes read
+    // the store, not this list.
+    const futureSlot = takeSlot();
+    appointmentStore.insertSeeded({
+      id: VISIT_APPOINTMENT_ID,
+      patientId: PATIENT_ID,
+      doctorId: SARA_ID,
+      clinicId: "pars-clinic",
+      dateKey: futureSlot.dateKey,
+      time: "16:07",
+      visitType: "online",
+      status: "booked",
+      feeToman: 350000,
+      paymentStatus: "paid",
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    });
+    const real = bookSara();
+    getSessionMock.mockResolvedValue(patientSession());
+    const res = await listAppointments();
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { appointments: { id: string }[] };
+    expect(body.appointments.some((a) => a.id === VISIT_APPOINTMENT_ID)).toBe(false);
+    expect(body.appointments.some((a) => a.id === real.id)).toBe(true);
   });
 
   it("reports the room window per appointment: closed for a past booked online visit", async () => {

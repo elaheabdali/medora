@@ -562,9 +562,9 @@ npm run build      # production build
 npm run start      # production server
 ```
 
-## Verification (Phase 11, measured)
+## Verification (Phase 11 follow-up, measured)
 
-- Unit tests: **363 passed / 363** (Vitest, 27 files) — including
+- Unit tests: **376 passed / 376** (Vitest, 27 files) — including
   8 review-eligibility tests (own completed visit only, one per
   visit, rating 1–5, comment ≤ 500 chars, and a live aggregate
   computed from real review rows only),
@@ -600,10 +600,18 @@ npm run start      # production server
   explicit `?tab=` wins, a payment return opens the appointments
   tab, anything else opens the dashboard), the Upcoming / Past
   appointment split (booked or checked-in and ahead, nothing
-  else), and the All / Unread / Read notification split.
+  else), and the All / Unread / Read notification split. Phase 11
+  follow-up batch: duplicate next-appointment reminders collapse to
+  one in the feed (and the unread count agrees), the notification
+  read-through restores a durable reminder another instance minted,
+  the reminder is for the next real booking and never for the demo
+  visit seed, a past slot is never payable (list rule and payment
+  service agree), the appointments/notifications filters resolve
+  from `?filter=` (unknown values fall back to the defaults), and
+  the appointments list never contains the demo visit seed.
 - `npm run typecheck` — clean. `npm run lint` — zero errors.
 - Production build — passes.
-- Playwright E2E: **42 passed / 42** (Chromium, including the 3
+- Playwright E2E: **44 passed / 44** (Chromium, including the 3
   auth-setup logins) — the 20 from Phases 8–9 plus 13 Phase 10
   tests: a patient rates a completed visit in "My appointments"
   and the review appears on the doctor page with the verified

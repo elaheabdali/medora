@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppointmentStore, appointmentStore, getDaySlots, workingSlotsForDay } from "@/lib/booking";
 import { dateKeyOf, parseDateKey } from "@/lib/dates";
-import { upcomingAppointments } from "@/lib/patient";
+import { notificationStore, upcomingAppointments } from "@/lib/patient";
 import { getDoctor } from "@/lib/seed";
 import { paymentIntentStore, type PaymentIntent } from "@/lib/payments";
 import {
@@ -12,6 +12,7 @@ import {
   isSlotTakenPersistError,
   refreshAppointmentsForDoctorDay,
   refreshAppointmentsForPatient,
+  refreshNotificationsForPatient,
 } from "./db-sync";
 
 const { findUniqueMock, getPrismaMock } = vi.hoisted(() => ({
@@ -322,6 +323,57 @@ describe("appointment read-through", () => {
     getPrismaMock.mockReturnValue(undefined);
     await expect(refreshAppointmentsForDoctorDay("dr-sara-mohammadi", "2031-01-05")).resolves.toBeUndefined();
     await expect(refreshAppointmentsForPatient("u_patient2")).resolves.toBeUndefined();
+  });
+});
+
+describe("notification read-through", () => {
+  /** A Prisma notification row, as Neon returns it. */
+  function neonNotificationRow(overrides: Record<string, unknown> = {}) {
+    return {
+      id: "ntf-neon-1",
+      patientId: "u_patient2",
+      type: "appointment_reminder",
+      appointmentId: "appt-neon-1",
+      titleFa: "یادآور نوبت",
+      titleEn: "Appointment reminder",
+      bodyFa: "نوبت بعدی شما با دکتر سارا محمدی در 2031-01-05 09:00 است.",
+      bodyEn: "Your next appointment with Dr. Sara Mohammadi is on 2031-01-05 09:00.",
+      read: false,
+      createdAt: 1800000000000n,
+      ...overrides,
+    };
+  }
+
+  /** A Prisma mock that answers findMany and absorbs the wired persist. */
+  function prismaMock(findManyMock: ReturnType<typeof vi.fn>) {
+    return { notification: { findMany: findManyMock, upsert: vi.fn().mockResolvedValue({}) } };
+  }
+
+  it("restores a durable reminder another instance minted, so the check sees it", async () => {
+    // Two-store simulation: the reminder lives in Neon (minted on
+    // another instance) but not in this process's cache — without the
+    // refresh, hasReminderFor misses and a second copy is created.
+    const findManyMock = vi.fn().mockResolvedValue([neonNotificationRow()]);
+    getPrismaMock.mockReturnValue(prismaMock(findManyMock));
+    expect(notificationStore.hasReminderFor("u_patient2", "appt-neon-1")).toBe(false);
+    await refreshNotificationsForPatient("u_patient2");
+    expect(findManyMock).toHaveBeenCalledWith({ where: { patientId: "u_patient2" } });
+    expect(notificationStore.hasReminderFor("u_patient2", "appt-neon-1")).toBe(true);
+  });
+
+  it("restoring the same rows twice never duplicates the reminder", async () => {
+    const findManyMock = vi.fn().mockResolvedValue([neonNotificationRow()]);
+    getPrismaMock.mockReturnValue(prismaMock(findManyMock));
+    await refreshNotificationsForPatient("u_patient2");
+    await refreshNotificationsForPatient("u_patient2");
+    expect(
+      notificationStore.listForPatient("u_patient2").filter((n) => n.type === "appointment_reminder"),
+    ).toHaveLength(1);
+  });
+
+  it("resolves silently without a database instead of throwing", async () => {
+    getPrismaMock.mockReturnValue(undefined);
+    await expect(refreshNotificationsForPatient("u_patient2")).resolves.toBeUndefined();
   });
 });
 

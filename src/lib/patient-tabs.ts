@@ -40,6 +40,11 @@ export function resolvePatientTab(tabParam: string | null, paymentParam: string 
 
 export type AppointmentFilter = "upcoming" | "past";
 
+/** Which appointments filter a panel URL opens on. An unknown or missing ?filter= is "upcoming" (the default view). */
+export function resolveAppointmentFilter(value: string | null | undefined): AppointmentFilter {
+  return value === "past" ? "past" : "upcoming";
+}
+
 export interface FilterableAppointment {
   id: string;
   date: string;
@@ -59,6 +64,11 @@ export function filterAppointments<T extends FilterableAppointment>(
 }
 
 export type NotificationFilter = "all" | "unread" | "read";
+
+/** Which notifications filter a panel URL opens on. An unknown or missing ?filter= is "all" (nothing hidden on first open). */
+export function resolveNotificationFilter(value: string | null | undefined): NotificationFilter {
+  return value === "unread" || value === "read" ? value : "all";
+}
 
 export interface FilterableNotification {
   id: string;

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { notificationStore } from "@/lib/patient";
 import { ensurePatientSeed, ensureUpcomingReminder } from "@/lib/patient-seed";
 import { requirePatient } from "@/server/booking-api";
+import { refreshNotificationsForPatient } from "@/server/db-sync";
 
 /**
  * Patient notifications API — the persisted feed behind the SSE stream.
@@ -16,6 +17,11 @@ export async function GET() {
   const auth = await requirePatient();
   if ("response" in auth) return auth.response;
   ensurePatientSeed();
+  // Read-through: this instance's cache may predate a reminder
+  // another instance already persisted — refresh the patient's rows
+  // from Neon first, so the reminder check sees it and never mints
+  // a second copy of the same reminder.
+  await refreshNotificationsForPatient(auth.user.id);
   ensureUpcomingReminder(auth.user.id);
   return NextResponse.json({
     notifications: notificationStore.listForPatient(auth.user.id),

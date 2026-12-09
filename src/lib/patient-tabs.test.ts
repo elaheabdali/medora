@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseDateKey, slotDateTime } from "./dates";
 import { upcomingAppointments, VISIT_APPOINTMENT_ID } from "./patient";
-import { filterAppointments, filterNotifications, resolvePatientTab } from "./patient-tabs";
+import { filterAppointments, filterNotifications, resolveAppointmentFilter, resolveNotificationFilter, resolvePatientTab } from "./patient-tabs";
 
 describe("resolvePatientTab", () => {
   it("honours an explicit valid ?tab=", () => {
@@ -18,6 +18,25 @@ describe("resolvePatientTab", () => {
     expect(resolvePatientTab(null, null)).toBe("dashboard");
     expect(resolvePatientTab("nope", null)).toBe("dashboard");
     expect(resolvePatientTab("", null)).toBe("dashboard");
+  });
+});
+
+describe("resolveAppointmentFilter / resolveNotificationFilter", () => {
+  it("honours a valid ?filter= and falls back for anything else", () => {
+    // The filter is URL state (?filter=…) so a reload restores it.
+    expect(resolveAppointmentFilter("past")).toBe("past");
+    expect(resolveAppointmentFilter("upcoming")).toBe("upcoming");
+    expect(resolveAppointmentFilter(null)).toBe("upcoming");
+    expect(resolveAppointmentFilter("nope")).toBe("upcoming");
+    // A value from the other tab's domain is not valid here — the
+    // notifications tab's "unread" must not switch the appointments
+    // view, it just falls back to the default.
+    expect(resolveAppointmentFilter("unread")).toBe("upcoming");
+    expect(resolveNotificationFilter("unread")).toBe("unread");
+    expect(resolveNotificationFilter("read")).toBe("read");
+    expect(resolveNotificationFilter("all")).toBe("all");
+    expect(resolveNotificationFilter(null)).toBe("all");
+    expect(resolveNotificationFilter("past")).toBe("all");
   });
 });
 

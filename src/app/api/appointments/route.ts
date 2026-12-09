@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { appointmentStore, type Appointment } from "@/lib/booking";
+import { VISIT_APPOINTMENT_ID } from "@/lib/patient";
 import { notifyAppointmentEvent } from "@/lib/patient-seed";
 import { getClinic, getDoctor, getSpecialty } from "@/lib/seed";
 import { bookingErrorResponse, requirePatient } from "@/server/booking-api";
@@ -55,7 +56,12 @@ export async function GET() {
   // the list (and the dashboard count built on it) is never a stale
   // snapshot of one process's memory.
   await refreshAppointmentsForPatient(auth.user.id);
-  const mine = appointmentStore.listForPatient(auth.user.id);
+  // The demo visit seed is a room fixture, not a booking the patient
+  // made: it never appears in the patient's list (either filter), so
+  // it cannot sit under "Past" with a future slot. The room itself
+  // still works via its direct URL — the room routes read the store,
+  // not this list.
+  const mine = appointmentStore.listForPatient(auth.user.id).filter((a) => a.id !== VISIT_APPOINTMENT_ID);
   return NextResponse.json({ appointments: mine.map(present) });
 }
 

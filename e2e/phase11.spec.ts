@@ -66,6 +66,27 @@ test.describe("tabbed patient panel", () => {
     await expect(panel.getByText("کامل‌شده")).toHaveCount(0);
   });
 
+  test("appointments filter survives reload via ?filter=", async ({ page }) => {
+    await page.goto("/fa/panel/patient");
+    await page.getByRole("tab", { name: "نوبت‌های من" }).click();
+    const panel = page.getByRole("tabpanel");
+    // Upcoming is the default: no completed-visit badge on screen.
+    await expect(panel.getByText("کامل‌شده")).toHaveCount(0);
+    await page.getByRole("button", { name: /^گذشته ·/ }).click();
+    await expect(page).toHaveURL(/tab=appointments/);
+    await expect(page).toHaveURL(/filter=past/);
+    await expect(panel.getByText("کامل‌شده").first()).toBeVisible();
+    // Reload restores the filter from the URL instead of resetting
+    // to Upcoming.
+    await page.reload();
+    await expect(page).toHaveURL(/tab=appointments/);
+    await expect(page).toHaveURL(/filter=past/);
+    await expect(panel.getByText("کامل‌شده").first()).toBeVisible();
+    await page.getByRole("button", { name: /^آینده ·/ }).click();
+    await expect(page).toHaveURL(/filter=upcoming/);
+    await expect(panel.getByText("کامل‌شده")).toHaveCount(0);
+  });
+
   test("notifications filter counts agree with the API list", async ({ page }) => {
     const api = await page.request.get("/api/patient/notifications");
     expect(api.ok()).toBeTruthy();
@@ -132,6 +153,22 @@ test.describe("tabbed patient panel", () => {
     await page.getByRole("button", { name: "مشاهده همه" }).click();
     await expect(page).toHaveURL(/tab=notifications/);
     await expect(page.getByRole("heading", { name: "اعلان‌ها" })).toBeVisible();
+  });
+
+  test("notifications filter survives reload via ?filter=", async ({ page }) => {
+    await page.goto("/fa/panel/patient");
+    await page.getByRole("tab", { name: "اعلان‌ها" }).click();
+    await page.getByRole("button", { name: /^خوانده‌نشده ·/ }).click();
+    await expect(page).toHaveURL(/tab=notifications/);
+    await expect(page).toHaveURL(/filter=unread/);
+    // Reload restores the filter from the URL instead of resetting
+    // to All — the pressed state of the filter button proves it.
+    await page.reload();
+    await expect(page).toHaveURL(/tab=notifications/);
+    await expect(page).toHaveURL(/filter=unread/);
+    await expect(page.getByRole("button", { name: /^خوانده‌نشده ·/ })).toHaveAttribute("aria-pressed", "true");
+    await page.getByRole("button", { name: /^همه ·/ }).click();
+    await expect(page).toHaveURL(/filter=all/);
   });
 
   test("my reviews tab lists the review from phase10", async ({ page }) => {

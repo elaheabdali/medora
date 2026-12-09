@@ -474,16 +474,37 @@ export class NotificationStore {
     return notification;
   }
 
-  listForPatient(patientId: string, limit = 50): PatientNotification[] {
+  /**
+   * The feed, newest first, with duplicate next-appointment reminders
+   * collapsed to the newest copy. Reminders are created on every feed
+   * open / SSE connect and deduplicated against the serving instance's
+   * memory only — on Vercel a stale instance can mint a second copy
+   * of a reminder another instance already persisted (see
+   * refreshNotificationsForPatient in server/db-sync, which stops
+   * new copies). Until the duplicate rows are cleaned up in Neon,
+   * the feed must still show each reminder once.
+   */
+  private deduped(patientId: string): PatientNotification[] {
+    const seenReminders = new Set<string>();
     return this.notifications
       .filter((n) => n.patientId === patientId)
       .sort((a, b) => b.createdAt - a.createdAt)
+      .filter((n) => {
+        if (n.type !== "appointment_reminder" || !n.appointmentId) return true;
+        if (seenReminders.has(n.appointmentId)) return false;
+        seenReminders.add(n.appointmentId);
+        return true;
+      });
+  }
+
+  listForPatient(patientId: string, limit = 50): PatientNotification[] {
+    return this.deduped(patientId)
       .slice(0, limit)
       .map((n) => ({ ...n }));
   }
 
   countUnread(patientId: string): number {
-    return this.notifications.filter((n) => n.patientId === patientId && !n.read).length;
+    return this.deduped(patientId).filter((n) => !n.read).length;
   }
 
   hasReminderFor(patientId: string, appointmentId: string): boolean {

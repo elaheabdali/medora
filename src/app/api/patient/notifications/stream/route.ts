@@ -1,6 +1,7 @@
 import { formatSseEvent, notificationStore } from "@/lib/patient";
 import { ensurePatientSeed, ensureUpcomingReminder } from "@/lib/patient-seed";
 import { requirePatient } from "@/server/booking-api";
+import { refreshNotificationsForPatient } from "@/server/db-sync";
 
 /**
  * Server-Sent Events stream for the signed-in patient's notifications.
@@ -31,6 +32,10 @@ export async function GET(req: Request) {
   if ("response" in auth) return auth.response;
   const patientId = auth.user.id;
   ensurePatientSeed();
+  // Read-through (same as the feed GET): refresh the patient's rows
+  // from Neon before the reminder check, so a reconnect never mints
+  // a second copy of a reminder another instance already persisted.
+  await refreshNotificationsForPatient(patientId);
   ensureUpcomingReminder(patientId);
 
   const encoder = new TextEncoder();
