@@ -1,13 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { appointmentStore } from "./booking";
-import { addDays, dateKeyOf, jalaliToIso } from "./dates";
+import { addDays, dateKeyOf, jalaliToIso, parseDateKey, slotDateTime } from "./dates";
 import {
   MedicalDocumentStore,
   NotificationStore,
   PatientProfileStore,
   RecordStore,
+  appointmentInstant,
   dataUrlByteSize,
   formatSseEvent,
+  isPastAppointment,
+  upcomingAppointments,
   validateDocument,
   validateNationalCode,
   validateProfilePatch,
@@ -233,5 +236,65 @@ describe("booking lifecycle → notifications (shared stores)", () => {
     expect(first?.appointmentId).toBe(appointment.id);
     expect(ensureUpcomingReminder(PATIENT)).toBeUndefined();
     appointmentStore.cancel(appointment.id, PATIENT, new Date(2000, 0, 1));
+  });
+});
+
+describe("upcoming appointments — Tehran-anchored", () => {
+  // The live Dec 9 case: an 11:00 Tehran appointment still counted as
+  // "upcoming" at 15:58 Tehran because the dashboard built the slot
+  // instant with browser-local setHours(). Slot times are Tehran wall
+  // time, so the instant must come from slotDateTime() — the same
+  // helper the booking engine uses. These tests pin the instant with
+  // slotDateTime, so they mean Tehran wall time in any runner
+  // timezone (the suite runs under UTC, New York and Tehran).
+  const DAY = "2026-12-09";
+  const at = (time: string): Date => slotDateTime(parseDateKey(DAY) as Date, time);
+  const view = (time: string, status = "booked") => ({
+    id: `appt-${time}`,
+    date: DAY,
+    time,
+    visitType: "in-person" as const,
+    status: status as "booked" | "cancelled" | "completed",
+  });
+
+  it("anchors the slot instant to Tehran, not the runner's timezone", () => {
+    // 11:00 Tehran is 07:30 UTC. A browser-local 11:00 in New York
+    // (16:00 UTC) would be five hours late; slotDateTime is not.
+    const instant = appointmentInstant(view("11:00"));
+    expect(instant?.toISOString()).toBe("2026-12-09T07:30:00.000Z");
+  });
+
+  it("excludes a morning appointment once its Tehran slot has passed", () => {
+    // 15:58 Tehran on Dec 9: the 11:00 visit is over, the 17:30 one
+    // (if it existed) would still be ahead — here only the 11:00 row.
+    const list = [view("11:00"), view("09:00")];
+    expect(upcomingAppointments(list, at("15:58"))).toHaveLength(0);
+    expect(upcomingAppointments(list, at("08:00")).map((a) => a.time)).toEqual(["09:00", "11:00"]);
+  });
+
+  it("keeps only booked appointments, soonest first", () => {
+    const list = [view("11:00", "cancelled"), view("10:30"), view("09:00", "completed"), view("10:00")];
+    expect(upcomingAppointments(list, at("08:00")).map((a) => a.time)).toEqual(["10:00", "10:30"]);
+  });
+
+  it("returns undefined for a bad date key instead of guessing", () => {
+    expect(appointmentInstant({ date: "not-a-date", time: "11:00", status: "booked" })).toBeUndefined();
+    expect(upcomingAppointments([{ date: "not-a-date", time: "11:00", status: "booked" }], at("08:00"))).toHaveLength(0);
+  });
+
+  it("marks the slot past once its Tehran time has passed (MyAppointments isPast)", () => {
+    // The live Dec 9 case, same bug class as the dashboard: an 11:00
+    // Tehran appointment was still actionable at 15:58 Tehran because
+    // MyAppointments built the instant with browser-local setHours().
+    // 11:00 Tehran is 07:30 UTC; a local 11:00 in a browser west of
+    // Tehran (e.g. New York, 16:00 UTC) would still be in the future
+    // at 15:58 Tehran. isPastAppointment anchors to Tehran, so it is
+    // past here in any runner timezone.
+    expect(isPastAppointment(view("11:00"), at("15:58"))).toBe(true);
+    expect(isPastAppointment(view("17:30"), at("15:58"))).toBe(false);
+    expect(isPastAppointment(view("11:00"), at("10:59"))).toBe(false);
+    expect(isPastAppointment(view("11:00"), at("11:00"))).toBe(true);
+    // A bad date key stays past, as before — it hides the actions.
+    expect(isPastAppointment({ date: "not-a-date", time: "11:00", status: "booked" }, at("15:58"))).toBe(true);
   });
 });

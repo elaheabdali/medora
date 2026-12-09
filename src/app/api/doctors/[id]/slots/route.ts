@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { appointmentStore, getDaySlots } from "@/lib/booking";
 import { parseDateKey } from "@/lib/dates";
 import { getDoctor } from "@/lib/seed";
-import { hasBookingForDay, isWaitingForDay } from "@/lib/waitlist";
+import { dayAvailability, hasBookingForDay, isWaitingForDay } from "@/lib/waitlist";
 import { getSession } from "@/server/auth";
 
 /**
@@ -17,6 +17,12 @@ import { getSession } from "@/server/auth";
  * the waitlist button with the reason instead of offering a join
  * that can only fail (see lib/waitlist.ts). Anonymous callers get
  * both flags as false.
+ *
+ * `hasFutureSlot` says whether the day still has a slot in the
+ * future: a day whose slots are all past reports free 0 with zero
+ * bookings, and the calendar must show it as over — not "fully
+ * booked" with a waitlist button whose only possible answer is the
+ * `date_in_past` rejection.
  */
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -35,6 +41,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     doctorId: doctor.id,
     date: dateParam,
     slots,
+    hasFutureSlot: dayAvailability(doctor.id, dateParam)?.hasFutureSlot ?? false,
     hasBooking: userId ? hasBookingForDay(userId, doctor.id, dateParam) : false,
     alreadyWaiting: userId ? isWaitingForDay(userId, doctor.id, dateParam) : false,
   });

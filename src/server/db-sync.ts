@@ -45,7 +45,11 @@ import { getPrisma } from "./db";
  *    Writes are serialised per table, fire-and-forget (a persist
  *    failure is logged, never fails the request — the in-memory state
  *    is still correct for this process), and `flushDbWrites()` lets
- *    the smoke checks await them.
+ *    the smoke checks await them. Routes whose success must mean
+ *    "durable in Neon" (appointment create/cancel/reschedule/complete)
+ *    use `flushDbWritesStrict()` instead: it throws when a persist
+ *    fails, so the route answers 5xx rather than a success for a
+ *    write that never landed.
  *  - With no DATABASE_URL nothing here runs: the app is exactly the
  *    in-memory app of Phases 1–7, and the build passes with no DB.
  *
@@ -65,19 +69,48 @@ import { getPrisma } from "./db";
 
 const queues = new Map<string, Promise<void>>();
 
+/**
+ * Persist failures, per queue key, with a sequence number so a flush
+ * can tell a failure that happened during its own await apart from an
+ * older one (an old failure must not poison every later flush).
+ */
+const persistFailures = new Map<string, { seq: number; error: unknown }>();
+let persistSeq = 0;
+
 function enqueue(key: string, work: () => Promise<void>): void {
   const previous = queues.get(key) ?? Promise.resolve();
-  const next = previous
-    .then(work)
-    .catch((error: unknown) => {
-      console.error(`[medora-db] persist ${key} failed:`, error);
-    });
+  const next = previous.then(work).catch((error: unknown) => {
+    console.error(`[medora-db] persist ${key} failed:`, error);
+    persistSeq += 1;
+    persistFailures.set(key, { seq: persistSeq, error });
+  });
   queues.set(key, next);
 }
 
 /** Await every persist queued so far (smoke checks / graceful tests). */
 export async function flushDbWrites(): Promise<void> {
   await Promise.all([...queues.values()]);
+}
+
+/**
+ * Like flushDbWrites, but a persist failure is a failure: throws the
+ * first error recorded while awaiting, so a route whose success must
+ * mean "durable in Neon" can answer 5xx instead of reporting success
+ * for a write that never landed (the lost-booking case: POST
+ * /api/appointments used to answer 201 after the in-memory book while
+ * the Neon write-through was still fire-and-forget, so a booking
+ * could live in one serverless instance's memory and vanish on
+ * instance churn). Failures recorded before this call are not
+ * re-thrown — only failures of the work this flush awaited.
+ */
+export async function flushDbWritesStrict(): Promise<void> {
+  const before = new Map([...persistFailures.entries()].map(([key, failure]) => [key, failure.seq]));
+  await Promise.all([...queues.values()]);
+  for (const [key, failure] of persistFailures) {
+    if ((before.get(key) ?? 0) < failure.seq) {
+      throw failure.error instanceof Error ? failure.error : new Error(`[medora-db] persist ${key} failed`);
+    }
+  }
 }
 
 /**

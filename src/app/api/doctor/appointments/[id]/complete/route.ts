@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { completeVisit } from "@/lib/staff";
+import { flushDbWritesStrict } from "@/server/db-sync";
 import { presentStaffAppointment, requireRoleUser, staffErrorResponse } from "@/server/staff-api";
 
 /**
@@ -62,6 +63,15 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   }
   try {
     const result = completeVisit(auth.user, id, parsed.data.prescription, new Date(), parsed.data.visitNotes);
+    // Durability: the completion, prescription and AI summary must be
+    // durable in Neon before the doctor is told the visit is complete
+    // — see the appointments create route.
+    try {
+      await flushDbWritesStrict();
+    } catch (error) {
+      console.error("[medora] complete-visit persist failed:", error);
+      return NextResponse.json({ error: "persist_failed" }, { status: 500 });
+    }
     return NextResponse.json({
       appointment: presentStaffAppointment(result.appointment),
       prescription: result.prescription ?? null,

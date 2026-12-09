@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { isPayableAppointment } from "@/lib/booking";
 import { dateKeyOf, formatDate, formatTime, formatWeekday, parseDateKey } from "@/lib/dates";
+import { isPastAppointment } from "@/lib/patient";
 import { Badge, Card } from "./ui/Card";
 import { Button, ButtonLink } from "./ui/Button";
 import { EmptyState } from "./EmptyState";
@@ -180,13 +181,10 @@ export function MyAppointments() {
     };
   }, []);
 
-  const isPast = (a: AppointmentView) => {
-    const day = parseDateKey(a.date);
-    if (!day) return true;
-    const [h, m] = a.time.split(":").map(Number);
-    day.setHours(h, m, 0, 0);
-    return day <= new Date();
-  };
+  // Tehran-anchored: slot times are Tehran wall time, so "past" must
+  // come from slotDateTime() via isPastAppointment(), never from
+  // browser-local setHours() — see lib/patient.ts.
+  const isPast = (a: AppointmentView) => isPastAppointment(a);
 
   async function cancel(a: AppointmentView) {
     setError(null);

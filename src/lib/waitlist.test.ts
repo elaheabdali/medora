@@ -125,3 +125,46 @@ describe("waitlist lifecycle", () => {
     expect(sunday?.free).toBe(5);
   });
 });
+
+describe("day-over gating (the live Dec 9 case)", () => {
+  // NEXT_SUN is a working Sunday no other test books. At 16:03 Tehran
+  // every slot (09:00–11:00) is past, so the day looks "full" (free 0)
+  // with zero bookings — the calendar must treat it as over, not as a
+  // day worth queueing for.
+  const atDay = (dateKey: string, time: string): Date => slotDateTime(parseDateKey(dateKey) as Date, time);
+  const AFTERNOON = atDay(NEXT_SUN, "16:03");
+
+  it("a day whose slots are all past reports free 0 with no future slot", () => {
+    expect(dayAvailability(SARA_ID, NEXT_SUN, AFTERNOON)).toEqual({ total: 5, free: 0, hasFutureSlot: false });
+  });
+
+  it("refuses to join a day that is over, even with no bookings", () => {
+    const store = new WaitlistStore();
+    expect(codeOf(() => store.join({ doctorId: SARA_ID, dateKey: NEXT_SUN, patientId: OTHER_PATIENT }, AFTERNOON))).toBe(
+      "date_in_past",
+    );
+    expect(store.listWaiting(SARA_ID, NEXT_SUN)).toHaveLength(0);
+  });
+
+  it("a patient holding a booking on an over day is refused as already_booked", () => {
+    // The live Dec 9 case would have hit this branch if the 11:00
+    // booking had been in the serving instance's store: the
+    // already_booked check runs before the hasFutureSlot check.
+    appointmentStore.book({
+      patientId: PATIENT,
+      doctorId: SARA_ID,
+      dateKey: NEXT_SUN,
+      time: "11:00",
+      visitType: "in-person",
+      now: atDay(NEXT_SUN, "08:00"),
+    });
+    const store = new WaitlistStore();
+    expect(codeOf(() => store.join({ doctorId: SARA_ID, dateKey: NEXT_SUN, patientId: PATIENT }, AFTERNOON))).toBe(
+      "already_booked",
+    );
+  });
+
+  it("a future day still reports a future slot", () => {
+    expect(dayAvailability(SARA_ID, NEXT_SUN, NOW)?.hasFutureSlot).toBe(true);
+  });
+});

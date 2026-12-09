@@ -4,6 +4,7 @@ import { appointmentStore, type Appointment } from "@/lib/booking";
 import { notifyAppointmentEvent } from "@/lib/patient-seed";
 import { getClinic, getDoctor, getSpecialty } from "@/lib/seed";
 import { bookingErrorResponse, requirePatient } from "@/server/booking-api";
+import { flushDbWritesStrict } from "@/server/db-sync";
 import { waitlistStore } from "@/lib/waitlist";
 
 /**
@@ -70,6 +71,17 @@ export async function POST(req: Request) {
     notifyAppointmentEvent("appointment_booked", appointment);
     // Phase 10: booking the day they queued for resolves the waitlist entry.
     waitlistStore.markBooked(auth.user.id, appointment.doctorId, appointment.dateKey);
+    // Durability: a 201 means the booking is durable in Neon, not just
+    // in this instance's memory — the write-through must have landed
+    // before the client is told the slot is theirs (a fire-and-forget
+    // flush lost a real Dec 9 booking on instance churn). A persist
+    // failure is a visible 500, never a success.
+    try {
+      await flushDbWritesStrict();
+    } catch (error) {
+      console.error("[medora] appointment persist failed:", error);
+      return NextResponse.json({ error: "persist_failed" }, { status: 500 });
+    }
     return NextResponse.json({ appointment: present(appointment) }, { status: 201 });
   } catch (error) {
     const response = bookingErrorResponse(error);

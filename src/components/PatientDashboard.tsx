@@ -4,6 +4,7 @@ import { CalendarClock } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { formatDate, formatTime, formatWeekday, parseDateKey } from "@/lib/dates";
+import { upcomingAppointments } from "@/lib/patient";
 import { Badge, Card } from "./ui/Card";
 
 /**
@@ -23,14 +24,6 @@ interface AppointmentView {
   clinicName: { fa: string; en: string };
 }
 
-function slotDate(a: AppointmentView): Date | undefined {
-  const day = parseDateKey(a.date);
-  if (!day) return undefined;
-  const [h, m] = a.time.split(":").map(Number);
-  day.setHours(h, m, 0, 0);
-  return day;
-}
-
 export function PatientDashboard() {
   const t = useTranslations("Patient");
   const tb = useTranslations("Booking");
@@ -44,15 +37,9 @@ export function PatientDashboard() {
       .then((res) => (res.ok ? res.json() : Promise.reject(new Error("load"))))
       .then((data: { appointments: AppointmentView[] }) => {
         if (cancelled) return;
-        const now = new Date();
-        const future = data.appointments
-          .filter((a) => a.status === "booked")
-          .filter((a) => {
-            const when = slotDate(a);
-            return when ? when > now : false;
-          })
-          .sort((a, b) => (slotDate(a)?.getTime() ?? 0) - (slotDate(b)?.getTime() ?? 0));
-        setUpcoming(future);
+        // Tehran-anchored "upcoming" (see lib/patient.ts): slot times
+        // are Tehran wall time, never the browser's local timezone.
+        setUpcoming(upcomingAppointments(data.appointments));
       })
       .catch(() => {
         if (!cancelled) setUpcoming([]);

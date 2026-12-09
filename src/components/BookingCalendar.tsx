@@ -96,7 +96,7 @@ export function BookingCalendar({
   const [slots, setSlots] = useState<DaySlot[]>([]);
   const [slotsKey, setSlotsKey] = useState<string | null>(null);
   /** Waitlist pre-checks for the selected day (from the slots response). */
-  const [dayFlags, setDayFlags] = useState({ hasBooking: false, alreadyWaiting: false });
+  const [dayFlags, setDayFlags] = useState({ hasBooking: false, alreadyWaiting: false, hasFutureSlot: false });
   const [selectedTime, setSelectedTime] = useState<string | null>(null);
   const [visitType, setVisitType] = useState<VisitType>(visitTypes[0] ?? "in-person");
   const [step, setStep] = useState<"pick" | "confirm" | "done">("pick");
@@ -197,13 +197,14 @@ export function BookingCalendar({
         setDayFlags({
           hasBooking: data?.hasBooking === true,
           alreadyWaiting: data?.alreadyWaiting === true,
+          hasFutureSlot: data?.hasFutureSlot === true,
         });
       })
       .catch(() => {
         if (cancelled) return;
         setSlots([]);
         setSlotsKey(selectedKey);
-        setDayFlags({ hasBooking: false, alreadyWaiting: false });
+        setDayFlags({ hasBooking: false, alreadyWaiting: false, hasFutureSlot: false });
       });
     return () => {
       cancelled = true;
@@ -505,16 +506,25 @@ export function BookingCalendar({
             )}
             {selectedAvail && selectedAvail.free === 0 && !slotsLoading && slots.length > 0 && (
               <>
-                <p className="mt-2 text-xs font-semibold text-danger">{t("fullyBooked")}</p>
-                {/* Phase 10: a full day offers the waitlist instead of a dead end. */}
-                {me?.role === "patient" && (
-                  <WaitlistButton
-                    doctorId={doctorId}
-                    dateKey={selectedKey}
-                    disabledReason={
-                      dayFlags.hasBooking ? "already_booked" : dayFlags.alreadyWaiting ? "already_waiting" : null
-                    }
-                  />
+                {/* A day whose slots are all past is over, not full: no
+                    waitlist block — a join there can only fail with
+                    `date_in_past` (the live Dec 9 case). */}
+                {dayFlags.hasFutureSlot ? (
+                  <>
+                    <p className="mt-2 text-xs font-semibold text-danger">{t("fullyBooked")}</p>
+                    {/* Phase 10: a full day offers the waitlist instead of a dead end. */}
+                    {me?.role === "patient" && (
+                      <WaitlistButton
+                        doctorId={doctorId}
+                        dateKey={selectedKey}
+                        disabledReason={
+                          dayFlags.hasBooking ? "already_booked" : dayFlags.alreadyWaiting ? "already_waiting" : null
+                        }
+                      />
+                    )}
+                  </>
+                ) : (
+                  <p className="mt-2 text-xs font-semibold text-muted">{t("dayOver")}</p>
                 )}
               </>
             )}

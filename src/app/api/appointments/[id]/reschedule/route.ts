@@ -4,6 +4,7 @@ import { appointmentStore } from "@/lib/booking";
 import { notifyAppointmentEvent } from "@/lib/patient-seed";
 import { getClinic, getDoctor, getSpecialty } from "@/lib/seed";
 import { bookingErrorResponse, requirePatient } from "@/server/booking-api";
+import { flushDbWritesStrict } from "@/server/db-sync";
 import { notifyWaitlistSlotOpened } from "@/server/waitlist-api";
 
 /**
@@ -42,6 +43,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     // Phase 10: the freed slot may be what a waitlisted patient queued for.
     if (oldDateKey && oldDateKey !== appointment.dateKey) {
       notifyWaitlistSlotOpened(appointment.doctorId, oldDateKey);
+    }
+    // Durability: the move must be durable in Neon before the client is
+    // told it succeeded — see the create route.
+    try {
+      await flushDbWritesStrict();
+    } catch (error) {
+      console.error("[medora] reschedule persist failed:", error);
+      return NextResponse.json({ error: "persist_failed" }, { status: 500 });
     }
     const doctor = getDoctor(appointment.doctorId);
     return NextResponse.json({

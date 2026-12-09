@@ -1,4 +1,5 @@
 import type { LocalizedText } from "./types";
+import { parseDateKey, slotDateTime } from "./dates";
 
 /**
  * Patient domain (Phase 4 — patient panel + medical record).
@@ -25,6 +26,60 @@ import type { LocalizedText } from "./types";
  *   pub/sub — the same documented limitation as the rest of the demo
  *   data layer until Phase 8.
  */
+
+/* ------------------------------------------------------------------ */
+/* Upcoming appointments — Tehran-anchored (dashboard fix).            */
+/*                                                                     */
+/* The dashboard's "next appointment" used to build the slot instant   */
+/* with browser-local setHours(), so "upcoming" was computed in the    */
+/* client's timezone, not clinic time: a 11:00 Tehran appointment      */
+/* still counted as upcoming at 15:58 Tehran in a browser west of     */
+/* Tehran. Slot times are Tehran wall time (see lib/dates.ts), so the  */
+/* instant must come from slotDateTime() — the same helper the booking */
+/* engine uses — never from local wall-clock fields.                   */
+/* ------------------------------------------------------------------ */
+
+/** Minimal shape of an appointment as the patient API presents it. */
+export interface UpcomingAppointmentInput {
+  date: string;
+  time: string;
+  status: string;
+}
+
+/** The instant of an appointment (Tehran-anchored); undefined for a bad date key. */
+export function appointmentInstant(a: UpcomingAppointmentInput): Date | undefined {
+  const day = parseDateKey(a.date);
+  if (!day) return undefined;
+  return slotDateTime(day, a.time);
+}
+
+/** Booked appointments still in the future (clinic time), soonest first. */
+export function upcomingAppointments<T extends UpcomingAppointmentInput>(
+  appointments: readonly T[],
+  now: Date = new Date(),
+): T[] {
+  return appointments
+    .filter((a) => a.status === "booked")
+    .filter((a) => {
+      const when = appointmentInstant(a);
+      return when ? when.getTime() > now.getTime() : false;
+    })
+    .sort((a, b) => (appointmentInstant(a)?.getTime() ?? 0) - (appointmentInstant(b)?.getTime() ?? 0));
+}
+
+/**
+ * Whether an appointment's Tehran slot has already passed (defaults
+ * to now). The same bug class as the dashboard's "next appointment":
+ * MyAppointments used to build the slot instant with browser-local
+ * setHours(), so "past" was computed in the client's timezone, not
+ * clinic time — an 11:00 Tehran visit still looked actionable at
+ * 15:58 Tehran in a browser west of Tehran. A bad date key counts as
+ * past, matching the old behaviour (it hid the actions).
+ */
+export function isPastAppointment(a: UpcomingAppointmentInput, now: Date = new Date()): boolean {
+  const when = appointmentInstant(a);
+  return when ? when.getTime() <= now.getTime() : true;
+}
 
 /* ------------------------------------------------------------------ */
 /* Iranian national code (کد ملی) checksum — same algorithm as Qestino */

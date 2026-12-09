@@ -269,6 +269,42 @@ test.describe("waitlist", () => {
       }
     }
   });
+
+  test("a past day reports no future slot, and joining it is date_in_past", async ({ page }) => {
+    // Deterministic half of the live Dec 9 case: the slots API must say
+    // the day is over, and the join must fail with date_in_past — the
+    // same branch a today-with-all-slots-past join hits server-side.
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    const yesterdayKey = yesterday.toLocaleDateString("en-CA", { timeZone: "Asia/Tehran" });
+    const slotsRes = await page.request.get(`/api/doctors/${SARA_ID}/slots?date=${yesterdayKey}`);
+    expect(slotsRes.ok()).toBeTruthy();
+    const slotsBody = (await slotsRes.json()) as { hasFutureSlot: boolean; slots: { time: string }[] };
+    expect(slotsBody.hasFutureSlot).toBe(false);
+    const rejected = await page.request.post("/api/waitlist", { data: { doctorId: SARA_ID, dateKey: yesterdayKey } });
+    expect(rejected.status()).toBe(400);
+    expect(((await rejected.json()) as { error?: string }).error).toBe("date_in_past");
+    const list = await page.request.get("/api/waitlist");
+    expect(list.ok()).toBeTruthy();
+    expect(((await list.json()) as { entries: unknown[] }).entries).toHaveLength(0);
+  });
+
+  test("today, once its slots are all past, shows day-over instead of a waitlist button", async ({ page }) => {
+    // The exact live Dec 9 scenario — but it only exists after the
+    // day's last slot (11:00 Tehran for Dr. Sara), so the test skips
+    // while today still has a future slot instead of asserting a
+    // time-dependent state. The gating logic itself is covered
+    // deterministically by the unit tests (dayAvailability +
+    // join date_in_past) and by the past-day API test above.
+    const todayKey = tehranTodayKey();
+    const slotsRes = await page.request.get(`/api/doctors/${SARA_ID}/slots?date=${todayKey}`);
+    expect(slotsRes.ok()).toBeTruthy();
+    const slotsBody = (await slotsRes.json()) as { hasFutureSlot: boolean };
+    test.skip(slotsBody.hasFutureSlot === true, "today still has future slots — the day is not over yet");
+    await page.goto(`/fa/doctors/${SARA_ID}`);
+    await expect(page.getByText("نوبت‌های این روز گذشته است.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "عضویت در فهرست انتظار", exact: true })).toHaveCount(0);
+  });
 });
 
 test.describe("clinic analytics", () => {
