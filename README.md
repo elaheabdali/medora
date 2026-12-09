@@ -564,7 +564,7 @@ npm run start      # production server
 
 ## Verification (Phase 10, measured)
 
-- Unit tests: **300 passed / 300** (Vitest, 24 files) — including
+- Unit tests: **342 passed / 342** (Vitest, 25 files) — including
   8 review-eligibility tests (own completed visit only, one per
   visit, rating 1–5, comment ≤ 500 chars, and a live aggregate
   computed from real review rows only),
@@ -573,15 +573,25 @@ npm run start      # production server
   tests (ledger revenue minus refunds, fill rate, top doctors,
   7-day trend), and 2 presenter tests locking that the patient's
   own review list carries the appointment id while the public list
-  omits it. Phase 10 bug-fix batch: the review aggregate is the
+  omits it. Read-through batch: 4 store tests (a Neon booking the
+  cache never saw makes the slot read taken, refresh never
+  write-throughs, an older durable copy never clobbers a newer
+  in-memory change, a failed persist drops the phantom row), 5
+  read-through tests (slots + dashboard count from a stale
+  instance, newer-wins, no-database no-op), 2 slot-taken
+  detector tests, 3 route tests (read-through before the overlap
+  check and the panel list, `409 slot_taken` on the durable
+  guard with the phantom row dropped), and a seed-exclusion test
+  (the demo visit fixture never counts as an upcoming
+  appointment). Phase 10 bug-fix batch: the review aggregate is the
   single source of truth (header == summary == distribution,
   real rows only), the waitlist pre-checks agree with the join
   rule, and the AI scorer's top-rated bonus comes from real
   reviews only.
 - `npm run typecheck` — clean. `npm run lint` — zero errors.
 - Production build — passes.
-- Playwright E2E: **30 passed / 30** (Chromium, including the 3
-  auth-setup logins) — the 20 from Phases 8–9 plus 10 Phase 10
+- Playwright E2E: **33 passed / 33** (Chromium, including the 3
+  auth-setup logins) — the 20 from Phases 8–9 plus 13 Phase 10
   tests: a patient rates a completed visit in "My appointments"
   and the review appears on the doctor page with the verified
   badge; a review for a not-completed visit is rejected `409`;
@@ -597,7 +607,11 @@ npm run start      # production server
   a patient who already holds a booking on a full day sees the
   join button disabled with the reason and the API answers
   `409 already_booked`; the panel header has the same theme
-  toggle and it persists across reload.
+  toggle and it persists across reload. Durability fix: a past
+  day reports no future slot and joining it is `date_in_past`,
+  and today, once its slots are all past, shows day-over instead
+  of a waitlist button. Read-through fix: the demo visit seed
+  never counts as an upcoming appointment on the dashboard.
 - Neon: migration `0004_reviews_waitlist` applied (`prisma migrate
   deploy` through the tunnel); `prisma migrate status` reports the
   schema up to date (4 migrations); both new tables exist and are

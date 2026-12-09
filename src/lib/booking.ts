@@ -260,6 +260,37 @@ export class AppointmentStore {
     }
   }
 
+  /**
+   * Read-through seam (appointment read-through): merge a durable
+   * Neon row into this instance's cache. A row this instance never
+   * saw is added; a row it already holds is replaced only when the
+   * durable copy is newer (updatedAt), so a fresher in-memory change
+   * is never clobbered by a stale read. Deliberately does NOT call
+   * changed(): the row is already durable, and re-persisting the
+   * whole table from a possibly stale cache could regress newer
+   * state in Neon.
+   */
+  refresh(appointment: Appointment): void {
+    const existing = this.appointments.find((a) => a.id === appointment.id);
+    if (!existing) {
+      this.appointments.push({ ...appointment });
+      return;
+    }
+    if (appointment.updatedAt > existing.updatedAt) {
+      Object.assign(existing, appointment);
+    }
+  }
+
+  /**
+   * Drop a row from this instance's cache, with no write-through:
+   * used when a booking's persist failed, so the instance stops
+   * serving a booking that never landed in Neon (the phantom row
+   * would otherwise keep showing as booked here until restart).
+   */
+  drop(id: string): void {
+    this.appointments = this.appointments.filter((a) => a.id !== id);
+  }
+
   getById(id: string): Appointment | undefined {
     return this.appointments.find((a) => a.id === id);
   }

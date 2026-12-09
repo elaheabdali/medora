@@ -2,18 +2,35 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { appointmentStore, workingSlotsForDay } from "@/lib/booking";
 import { dateKeyOf } from "@/lib/dates";
 import { getDoctor } from "@/lib/seed";
-import { POST as createAppointment } from "./route";
+import { POST as createAppointment, GET as listAppointments } from "./route";
 import { POST as cancelAppointment } from "./[id]/cancel/route";
 import { POST as rescheduleAppointment } from "./[id]/reschedule/route";
 import { POST as completeAppointment } from "../doctor/appointments/[id]/complete/route";
 
-const { getSessionMock, flushMock } = vi.hoisted(() => ({
+const { getSessionMock, flushMock, refreshMock, isSlotTakenMock } = vi.hoisted(() => ({
   getSessionMock: vi.fn(),
   flushMock: vi.fn(),
+  refreshMock: vi.fn(),
+  // Same rule as the real detector in server/db-sync (its precision is
+  // covered there); the route tests only need the branching.
+  isSlotTakenMock: vi.fn((error: unknown) => {
+    if (typeof error !== "object" || error === null) return false;
+    const { code, meta } = error as { code?: unknown; meta?: { target?: unknown } };
+    if (code !== "P2002") return false;
+    const target = meta?.target;
+    if (target === undefined) return true;
+    const text = Array.isArray(target) ? target.join(",") : String(target);
+    return text.includes("doctorId") || text.includes("no_overlap");
+  }),
 }));
 
 vi.mock("@/server/auth", () => ({ getSession: getSessionMock }));
-vi.mock("@/server/db-sync", () => ({ flushDbWritesStrict: flushMock }));
+vi.mock("@/server/db-sync", () => ({
+  flushDbWritesStrict: flushMock,
+  refreshAppointmentsForDoctorDay: refreshMock,
+  refreshAppointmentsForPatient: refreshMock,
+  isSlotTakenPersistError: isSlotTakenMock,
+}));
 
 /**
  * Appointment durability (the lost Dec 9 booking): a success response
@@ -79,6 +96,8 @@ beforeEach(() => {
   getSessionMock.mockReset();
   flushMock.mockReset();
   flushMock.mockResolvedValue(undefined);
+  refreshMock.mockReset();
+  refreshMock.mockResolvedValue(undefined);
 });
 
 describe("POST /api/appointments — create", () => {
@@ -128,6 +147,9 @@ describe("POST /api/appointments — create", () => {
     );
     expect(res.status).toBe(500);
     expect(((await res.json()) as { error?: string }).error).toBe("persist_failed");
+    // The booking never landed: its row must not linger in this
+    // instance's memory as a phantom booking.
+    expect(appointmentStore.all().some((a) => a.dateKey === slot.dateKey && a.time === slot.time)).toBe(false);
   });
 
   it("answers 201 once the flush resolves", async () => {
@@ -143,6 +165,52 @@ describe("POST /api/appointments — create", () => {
     );
     expect(res.status).toBe(201);
     expect(flushMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads through Neon before the overlap check", async () => {
+    const slot = takeSlot();
+    getSessionMock.mockResolvedValue(patientSession());
+    const res = await createAppointment(
+      postJson("/api/appointments", {
+        doctorId: SARA_ID,
+        date: slot.dateKey,
+        time: slot.time,
+        visitType: "in-person",
+      }),
+    );
+    expect(res.status).toBe(201);
+    expect(refreshMock).toHaveBeenCalledWith(SARA_ID, slot.dateKey);
+  });
+
+  it("answers 409 slot_taken when the durable guard fires, and drops the phantom row", async () => {
+    // The stale-store double-booking: this instance's overlap check
+    // passed (its cache never saw the other instance's booking), but
+    // Neon's no-overlap index rejected the persist — the user gets a
+    // clean "taken" answer, not a raw 500, and no durable duplicate
+    // exists because the write never landed.
+    const slot = takeSlot();
+    flushMock.mockRejectedValueOnce({ code: "P2002", meta: { target: ["doctorId", "dateKey", "time"] } });
+    getSessionMock.mockResolvedValue(patientSession());
+    const res = await createAppointment(
+      postJson("/api/appointments", {
+        doctorId: SARA_ID,
+        date: slot.dateKey,
+        time: slot.time,
+        visitType: "in-person",
+      }),
+    );
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { error?: string }).error).toBe("slot_taken");
+    expect(appointmentStore.all().some((a) => a.dateKey === slot.dateKey && a.time === slot.time)).toBe(false);
+  });
+});
+
+describe("GET /api/appointments — list", () => {
+  it("reads through Neon before listing the patient's appointments", async () => {
+    getSessionMock.mockResolvedValue(patientSession());
+    const res = await listAppointments();
+    expect(res.status).toBe(200);
+    expect(refreshMock).toHaveBeenCalledWith(PATIENT_ID);
   });
 });
 

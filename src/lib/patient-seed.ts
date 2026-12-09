@@ -5,6 +5,7 @@ import {
   notificationStore,
   profileStore,
   recordStore,
+  VISIT_APPOINTMENT_ID,
   type PatientNotification,
 } from "./patient";
 import { getDoctor } from "./seed";
@@ -28,8 +29,12 @@ import { findUserById } from "./users";
 
 export const DEMO_PATIENT_ID = "u_patient";
 export const HISTORY_APPOINTMENT_IDS = ["appt-seed-history-1", "appt-seed-history-2"] as const;
-/** Phase 7: the always-joinable imminent online visit (see below). */
-export const VISIT_APPOINTMENT_ID = "appt-seed-visit";
+/**
+ * Phase 7: the always-joinable imminent online visit (see below).
+ * The id lives in lib/patient.ts (the upcoming filter needs it);
+ * re-exported here so the existing import sites keep working.
+ */
+export { VISIT_APPOINTMENT_ID };
 
 /** Most recent past working slot for a doctor within `withinDays`. */
 function recentPastSlot(doctorId: string, withinDays: number, now: Date): { dateKey: string; time: string } | undefined {

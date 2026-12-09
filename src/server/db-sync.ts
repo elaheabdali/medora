@@ -54,13 +54,19 @@ import { getPrisma } from "./db";
  *    in-memory app of Phases 1–7, and the build passes with no DB.
  *
  * Known trade-off (documented, demo scale): this is a single-process
- * cache, not per-request Prisma reads — two server processes (or two
- * Vercel regions) do not see each other's writes until restart, and a
- * crash between a mutation and its write-through loses that write.
- * For a portfolio demo with one fra1 function region that is the
- * right trade-off; the schema already carries the invariants (unique
- * idempotency keys, the partial no-overlap index) for a future
- * per-request adapter.
+ * cache, not per-request Prisma reads — a process only learns about
+ * another process's writes when it restarts, EXCEPT where a
+ * read-through exists: appointment reads on the slots, booking and
+ * panel paths refresh the concerned rows from Neon first (see
+ * refreshAppointmentsForDoctorDay / refreshAppointmentsForPatient),
+ * and payment intents read through by authority. Other stores still
+ * diverge until restart, and a crash between a fire-and-forget
+ * mutation and its write-through can still lose that write (the
+ * appointment mutations await flushDbWritesStrict instead, so their
+ * success means durable). For a portfolio demo with one fra1
+ * function region that is the right trade-off; the schema already
+ * carries the invariants (unique idempotency keys, the partial
+ * no-overlap index) for a future per-request adapter.
  */
 
 /* ------------------------------------------------------------------ */
@@ -134,6 +140,58 @@ export async function findIntentByAuthority(authority: string): Promise<PaymentI
   const intent = toIntent(row);
   paymentIntentStore.restore(intent);
   return intent;
+}
+
+/**
+ * Read-through for appointments (the stale-instance half of the
+ * Dec 9 losses, fixed the same way as the intent read-through
+ * above).
+ *
+ * The appointment store is a per-process cache hydrated once at
+ * boot: an instance that booted before a booking was made on another
+ * instance never sees it, so the slots API reports the slot free,
+ * the booking overlap check passes a taken slot, and the dashboard
+ * count undercounts — until the next restart. Neon is the durable
+ * record: before any availability or booking decision, merge the
+ * durable rows for the doctor/day (or the patient) into the cache
+ * via `AppointmentStore.refresh`, which only ever adds missing rows
+ * or replaces a row with a newer durable copy. Returns silently
+ * when no database is configured (memory-only mode: the cache is
+ * the whole truth, there is nothing to refresh from).
+ */
+export async function refreshAppointmentsForDoctorDay(doctorId: string, dateKey: string): Promise<void> {
+  const prisma = getPrisma();
+  if (!prisma) return;
+  const rows = await prisma.appointment.findMany({ where: { doctorId, dateKey } });
+  for (const row of rows) appointmentStore.refresh(toAppointment(row));
+}
+
+/** Read-through for one patient's appointments (the panel list). */
+export async function refreshAppointmentsForPatient(patientId: string): Promise<void> {
+  const prisma = getPrisma();
+  if (!prisma) return;
+  const rows = await prisma.appointment.findMany({ where: { patientId } });
+  for (const row of rows) appointmentStore.refresh(toAppointment(row));
+}
+
+/**
+ * Is this persist failure the durable no-overlap guard firing — a
+ * second booking of a slot that is already taken in Neon? Prisma
+ * reports the unique violation as P2002; the target names the index
+ * columns (doctorId, dateKey, time) or the index itself. A P2002
+ * with no target detail is treated as a conflict too: inside the
+ * appointment write-through the no-overlap index is the only unique
+ * constraint an upsert can trip (row ids are upsert keys, so they
+ * never conflict). Anything else is not a slot conflict.
+ */
+export function isSlotTakenPersistError(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) return false;
+  const { code, meta } = error as { code?: unknown; meta?: { target?: unknown } };
+  if (code !== "P2002") return false;
+  const target = meta?.target;
+  if (target === undefined) return true;
+  const text = Array.isArray(target) ? target.join(",") : String(target);
+  return text.includes("doctorId") || text.includes("no_overlap");
 }
 
 /* ------------------------------------------------------------------ */

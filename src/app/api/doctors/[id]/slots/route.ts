@@ -4,6 +4,7 @@ import { parseDateKey } from "@/lib/dates";
 import { getDoctor } from "@/lib/seed";
 import { dayAvailability, hasBookingForDay, isWaitingForDay } from "@/lib/waitlist";
 import { getSession } from "@/server/auth";
+import { refreshAppointmentsForDoctorDay } from "@/server/db-sync";
 
 /**
  * GET /api/doctors/:id/slots?date=YYYY-MM-DD
@@ -34,6 +35,12 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const day = parseDateKey(dateParam);
   if (!day) return NextResponse.json({ error: "invalid_input" }, { status: 400 });
 
+  // Read-through: this instance's cache may predate a booking made on
+  // another instance — refresh the doctor/day from Neon first, so a
+  // slot booked elsewhere never reads as free here (the live Dec 15
+  // case: the calendar showed 09:00 free after the booking had
+  // persisted, because the serving instance had booted before it).
+  await refreshAppointmentsForDoctorDay(id, dateParam);
   const slots = getDaySlots(doctor, day, appointmentStore.all(), new Date());
   const session = await getSession();
   const userId = session?.userId;

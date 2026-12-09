@@ -364,3 +364,34 @@ test.describe("panel theme toggle", () => {
     await expect(html).not.toHaveClass(/dark/);
   });
 });
+
+test.describe("dashboard upcoming count", () => {
+  test("the demo visit seed never counts as an upcoming appointment", async ({ page }) => {
+    // The live Dec 9 case: the panel re-seeds the always-joinable
+    // demo visit (appt-seed-visit, online, ~5 minutes ahead) on every
+    // render, and the dashboard used to count it — a phantom third
+    // upcoming appointment. The badge must agree with the real
+    // upcoming count from the same API list, seed excluded.
+    await loginViaOtp(page, "09120000001");
+    await page.goto("/fa/panel/patient");
+    const api = await page.request.get("/api/appointments");
+    expect(api.ok()).toBeTruthy();
+    const body = (await api.json()) as {
+      appointments: { id: string; date: string; time: string; status: string }[];
+    };
+    const seed = body.appointments.find((a) => a.id === "appt-seed-visit");
+    test.skip(!seed, "demo visit seed is not live in this instance");
+    const now = Date.now();
+    const realUpcoming = body.appointments.filter((a) => {
+      if (a.id === "appt-seed-visit" || a.status !== "booked") return false;
+      // Slot times are Tehran wall time (+03:30).
+      return new Date(`${a.date}T${a.time}:00+03:30`).getTime() > now;
+    });
+    await page.goto("/fa/panel/patient");
+    if (realUpcoming.length === 0) {
+      await expect(page.getByText("هنوز نوبت پیش‌رویی ندارید.")).toBeVisible();
+    } else {
+      await expect(page.getByText(`${realUpcoming.length} نوبت پیش‌رو`)).toBeVisible();
+    }
+  });
+});

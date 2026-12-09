@@ -295,3 +295,66 @@ describe("ownership and tenant isolation on appointments", () => {
     expect(store.listForClinic("mehr-clinic")).toEqual([]);
   });
 });
+
+describe("read-through merge (refresh) and phantom drop", () => {
+  // Two-store simulation: store A is the instance that took the
+  // booking (its rows are what Neon holds), store B is a stale
+  // instance that booted before it — B only learns the booking when
+  // a read-through merges the durable rows into it.
+  function neonCopy(a: ReturnType<AppointmentStore["book"]>): ReturnType<AppointmentStore["book"]> {
+    return { ...a };
+  }
+
+  it("refresh adds a row the cache never saw, so the slot reads taken", () => {
+    const fresh = new AppointmentStore();
+    const booked = bookSara(fresh, "09:00");
+    const stale = new AppointmentStore();
+    expect(getDaySlots(doctor("dr-sara-mohammadi"), new Date(2026, 11, 5), stale.all(), NOW)[0].available).toBe(true);
+    stale.refresh(neonCopy(booked));
+    const slots = getDaySlots(doctor("dr-sara-mohammadi"), new Date(2026, 11, 5), stale.all(), NOW);
+    expect(slots[0]).toEqual({ time: "09:00", available: false });
+    expect(stale.listForPatient(PATIENT)).toHaveLength(1);
+  });
+
+  it("refresh replaces a stale cached row only with a newer durable copy", () => {
+    const store = new AppointmentStore();
+    const booked = bookSara(store, "09:00");
+    const cancelledNewer = { ...booked, status: "cancelled" as const, updatedAt: booked.updatedAt + 1000 };
+    store.refresh(cancelledNewer);
+    expect(store.getById(booked.id)?.status).toBe("cancelled");
+    // An older durable copy must not resurrect a fresher in-memory
+    // change: the in-memory cancellation above is newer than this row.
+    const bookedOlder = { ...booked, status: "booked" as const, updatedAt: booked.updatedAt };
+    store.refresh(bookedOlder);
+    expect(store.getById(booked.id)?.status).toBe("cancelled");
+  });
+
+  it("refresh never triggers a write-through", () => {
+    const store = new AppointmentStore();
+    const onWrite = { calls: 0 };
+    store.onWrite = () => {
+      onWrite.calls += 1;
+    };
+    const booked = bookSara(new AppointmentStore(), "09:00");
+    store.refresh(neonCopy(booked));
+    expect(onWrite.calls).toBe(0);
+    expect(store.all()).toHaveLength(1);
+  });
+
+  it("drop removes a phantom row without a write-through", () => {
+    const store = new AppointmentStore();
+    const onWrite = { calls: 0 };
+    store.onWrite = () => {
+      onWrite.calls += 1;
+    };
+    const booked = bookSara(store, "09:00");
+    expect(store.all()).toHaveLength(1);
+    store.drop(booked.id);
+    expect(store.all()).toHaveLength(0);
+    expect(store.getById(booked.id)).toBeUndefined();
+    // book() fired the hook once; the drop must not fire it again.
+    expect(onWrite.calls).toBe(1);
+    store.drop("no-such-id");
+    expect(onWrite.calls).toBe(1);
+  });
+});

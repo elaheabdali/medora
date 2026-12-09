@@ -282,6 +282,20 @@ describe("upcoming appointments — Tehran-anchored", () => {
     expect(upcomingAppointments([{ date: "not-a-date", time: "11:00", status: "booked" }], at("08:00"))).toHaveLength(0);
   });
 
+  it("excludes the demo visit seed from the upcoming count", () => {
+    // The live Dec 9 case: the panel re-seeds appt-seed-visit on
+    // every render, ~5 minutes ahead, so without this the dashboard
+    // counted a phantom third upcoming appointment (and posed the
+    // room fixture as the patient's next visit).
+    const seed = { id: "appt-seed-visit", date: DAY, time: "16:07", status: "booked" as const };
+    const real = [view("09:00"), view("11:00")];
+    // At 08:00 all three are ahead — only the two real ones count.
+    const upcoming = upcomingAppointments([seed, ...real], at("08:00"));
+    expect(upcoming.map((a) => a.time)).toEqual(["09:00", "11:00"]);
+    // With only the seed in the future, there is no upcoming visit.
+    expect(upcomingAppointments([seed], at("15:58"))).toHaveLength(0);
+  });
+
   it("marks the slot past once its Tehran time has passed (MyAppointments isPast)", () => {
     // The live Dec 9 case, same bug class as the dashboard: an 11:00
     // Tehran appointment was still actionable at 15:58 Tehran because

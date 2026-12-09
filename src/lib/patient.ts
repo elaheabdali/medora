@@ -41,10 +41,23 @@ import { parseDateKey, slotDateTime } from "./dates";
 
 /** Minimal shape of an appointment as the patient API presents it. */
 export interface UpcomingAppointmentInput {
+  id?: string;
   date: string;
   time: string;
   status: string;
 }
+
+/**
+ * The id of the Phase 7 demo visit fixture (see lib/patient-seed.ts):
+ * an online appointment a few minutes ahead, seeded on demand so the
+ * visit room is always joinable in the demo. It lives in the real
+ * appointment store — the room resolves its parties from it — but it
+ * is a room fixture, not a booking the patient made, so it must never
+ * count as an upcoming appointment. The constant lives here (not in
+ * patient-seed.ts) because this module needs it and patient-seed
+ * already imports from here; defining it there would be a cycle.
+ */
+export const VISIT_APPOINTMENT_ID = "appt-seed-visit";
 
 /** The instant of an appointment (Tehran-anchored); undefined for a bad date key. */
 export function appointmentInstant(a: UpcomingAppointmentInput): Date | undefined {
@@ -59,6 +72,11 @@ export function upcomingAppointments<T extends UpcomingAppointmentInput>(
   now: Date = new Date(),
 ): T[] {
   return appointments
+    // The demo visit seed (see VISIT_APPOINTMENT_ID) is a room fixture
+    // the panel re-seeds on every render, ~5 minutes ahead — without
+    // this it inflates the dashboard count (a phantom third upcoming
+    // appointment) and poses as the patient's next visit.
+    .filter((a) => a.id !== VISIT_APPOINTMENT_ID)
     .filter((a) => a.status === "booked")
     .filter((a) => {
       const when = appointmentInstant(a);

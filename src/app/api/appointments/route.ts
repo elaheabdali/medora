@@ -4,7 +4,12 @@ import { appointmentStore, type Appointment } from "@/lib/booking";
 import { notifyAppointmentEvent } from "@/lib/patient-seed";
 import { getClinic, getDoctor, getSpecialty } from "@/lib/seed";
 import { bookingErrorResponse, requirePatient } from "@/server/booking-api";
-import { flushDbWritesStrict } from "@/server/db-sync";
+import {
+  flushDbWritesStrict,
+  isSlotTakenPersistError,
+  refreshAppointmentsForDoctorDay,
+  refreshAppointmentsForPatient,
+} from "@/server/db-sync";
 import { waitlistStore } from "@/lib/waitlist";
 
 /**
@@ -38,6 +43,11 @@ function present(appointment: Appointment) {
 export async function GET() {
   const auth = await requirePatient();
   if ("response" in auth) return auth.response;
+  // Read-through: this instance's cache may predate bookings made on
+  // another instance — refresh the patient's rows from Neon first, so
+  // the list (and the dashboard count built on it) is never a stale
+  // snapshot of one process's memory.
+  await refreshAppointmentsForPatient(auth.user.id);
   const mine = appointmentStore.listForPatient(auth.user.id);
   return NextResponse.json({ appointments: mine.map(present) });
 }
@@ -58,6 +68,11 @@ export async function POST(req: Request) {
   if (!parsed.success) {
     return NextResponse.json({ error: "invalid_input" }, { status: 400 });
   }
+  // Read-through: this instance's cache may predate a booking made
+  // on another instance — refresh the doctor/day from Neon before
+  // the overlap check, so a stale cache cannot hand out a slot that
+  // is already taken there.
+  await refreshAppointmentsForDoctorDay(parsed.data.doctorId, parsed.data.date);
   try {
     const appointment = appointmentStore.book({
       patientId: auth.user.id,
@@ -66,22 +81,34 @@ export async function POST(req: Request) {
       time: parsed.data.time,
       visitType: parsed.data.visitType,
     });
-    // Phase 4: the patient's live feed learns about the booking (persisted
-    // notification + SSE push) only after the engine has committed it.
-    notifyAppointmentEvent("appointment_booked", appointment);
-    // Phase 10: booking the day they queued for resolves the waitlist entry.
-    waitlistStore.markBooked(auth.user.id, appointment.doctorId, appointment.dateKey);
     // Durability: a 201 means the booking is durable in Neon, not just
     // in this instance's memory — the write-through must have landed
     // before the client is told the slot is theirs (a fire-and-forget
     // flush lost a real Dec 9 booking on instance churn). A persist
-    // failure is a visible 500, never a success.
+    // failure is a visible error, never a success.
     try {
       await flushDbWritesStrict();
     } catch (error) {
+      // The booking never landed: drop the phantom row from this
+      // instance's memory so it stops serving a booking that does not
+      // exist — and when Neon rejected the write because the slot is
+      // already taken there, say so cleanly (409 slot_taken, the same
+      // answer as the in-memory overlap check) instead of a raw 500.
+      appointmentStore.drop(appointment.id);
+      if (isSlotTakenPersistError(error)) {
+        return NextResponse.json({ error: "slot_taken" }, { status: 409 });
+      }
       console.error("[medora] appointment persist failed:", error);
       return NextResponse.json({ error: "persist_failed" }, { status: 500 });
     }
+    // Only once durability is confirmed: the patient's live feed
+    // learns about the booking (persisted notification + SSE push),
+    // and a waitlist entry for this doctor/day resolves. Both used to
+    // run before the flush, so a failed booking left a notification
+    // and a resolved entry for an appointment that never existed.
+    notifyAppointmentEvent("appointment_booked", appointment);
+    // Phase 10: booking the day they queued for resolves the waitlist entry.
+    waitlistStore.markBooked(auth.user.id, appointment.doctorId, appointment.dateKey);
     return NextResponse.json({ appointment: present(appointment) }, { status: 201 });
   } catch (error) {
     const response = bookingErrorResponse(error);
