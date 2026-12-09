@@ -247,6 +247,24 @@ function appointmentText(appointment: Appointment): { doctorFa: string; doctorEn
 }
 
 /**
+ * Phase 10 producer: a slot opened for a waitlisted patient. Called
+ * by the waitlist notifier after a cancellation, reschedule or
+ * schedule change frees a slot the patient queued for.
+ */
+export function notifyWaitlistOpened(patientId: string, doctorId: string, dateKey: string): PatientNotification {
+  const doctor = getDoctor(doctorId);
+  return notificationStore.add({
+    patientId,
+    type: "waitlist_slot_open",
+    title: { fa: "نوبت خالی شد", en: "A slot opened up" },
+    body: {
+      fa: `برای ${doctor?.name.fa ?? ""} در ${dateKey} نوبت خالی شد؛ می‌توانید همین حالا رزرو کنید.`,
+      en: `A slot opened up with ${doctor?.name.en ?? ""} on ${dateKey}; you can book it now.`,
+    },
+  });
+}
+
+/**
  * Emit the feed notification for a booking-lifecycle action. Called by
  * the appointment API routes after the engine has committed the change;
  * the notification is persisted first, then pushed to SSE subscribers.

@@ -8,6 +8,7 @@ import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { formatDate, formatTime, formatWeekday, parseDateKey } from "@/lib/dates";
 import { INSURANCES, SPECIALTIES } from "@/lib/seed";
+import { ClinicAnalytics } from "./ClinicAnalytics";
 import { SubscriptionSection } from "./SubscriptionSection";
 import { Badge, Card } from "./ui/Card";
 import { Button } from "./ui/Button";
@@ -291,7 +292,11 @@ export function ClinicPanel() {
   return (
     <>
       {notice && <p className="mt-5 rounded-xl bg-primary-muted px-3 py-2 text-sm font-bold text-primary">{notice}</p>}
-      {error && <p className="mt-3 text-sm text-red-600 dark:text-red-400">{error}</p>}
+      {error && <p className="mt-3 text-sm text-danger">{error}</p>}
+
+      {/* Phase 10: real clinic numbers (ledger revenue, fill rate,
+          popular doctors, weekly trend) at the top of the panel. */}
+      <ClinicAnalytics />
 
       <Card className="mt-5 p-6">
         <h2 className="flex items-center gap-2 text-lg font-black">

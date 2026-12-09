@@ -4,6 +4,7 @@ import { appointmentStore, type Appointment } from "@/lib/booking";
 import { notifyAppointmentEvent } from "@/lib/patient-seed";
 import { getClinic, getDoctor, getSpecialty } from "@/lib/seed";
 import { bookingErrorResponse, requirePatient } from "@/server/booking-api";
+import { waitlistStore } from "@/lib/waitlist";
 
 /**
  * Patient appointments API.
@@ -67,6 +68,8 @@ export async function POST(req: Request) {
     // Phase 4: the patient's live feed learns about the booking (persisted
     // notification + SSE push) only after the engine has committed it.
     notifyAppointmentEvent("appointment_booked", appointment);
+    // Phase 10: booking the day they queued for resolves the waitlist entry.
+    waitlistStore.markBooked(auth.user.id, appointment.doctorId, appointment.dateKey);
     return NextResponse.json({ appointment: present(appointment) }, { status: 201 });
   } catch (error) {
     const response = bookingErrorResponse(error);

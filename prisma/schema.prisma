@@ -298,6 +298,45 @@ model AiVisitSummary {
   @@map("ai_visit_summaries")
 }
 
+/**
+ * Phase 10: verified-visit-only doctor reviews. One review per
+ * completed appointment (appointmentId unique) — the eligibility
+ * rules live in lib/reviews.ts; the table is the durable record.
+ */
+model DoctorReview {
+  id            String @id
+  doctorId      String
+  patientId     String
+  appointmentId String @unique
+  rating        Int // 1–5 whole stars
+  comment       String @default("")
+  createdAt     BigInt // epoch ms
+
+  @@index([doctorId, createdAt])
+  @@index([patientId])
+  @@map("doctor_reviews")
+}
+
+/**
+ * Phase 10: waitlist queue for fully booked doctor/days. One active
+ * entry per patient per doctor per day is enforced in code
+ * (lib/waitlist.ts) — a plain unique index would wrongly block
+ * re-joining after a cancelled entry, so the table carries none.
+ */
+model WaitlistEntry {
+  id         String @id
+  doctorId   String
+  dateKey    String // "YYYY-MM-DD"
+  patientId  String
+  status     String // waiting | notified | booked | cancelled
+  createdAt  BigInt // epoch ms
+  notifiedAt BigInt? // epoch ms
+
+  @@index([doctorId, dateKey])
+  @@index([patientId])
+  @@map("waitlist_entries")
+}
+
 model Notification {
   id            String  @id
   patientId     String

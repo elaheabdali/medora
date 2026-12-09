@@ -133,13 +133,13 @@ export function ProfileForm() {
   }
 
   const fieldError = (name: keyof FormValues) =>
-    form.formState.errors[name] ? <p className="mt-1 text-xs text-red-600 dark:text-red-400">{t("errors.invalid_input")}</p> : null;
+    form.formState.errors[name] ? <p className="mt-1 text-xs text-danger">{t("errors.invalid_input")}</p> : null;
 
   return (
     <Card className="mt-5 p-6">
       <h2 className="text-lg font-black">{t("profileTitle")}</h2>
       {saved && <p className="mt-3 rounded-xl bg-primary-muted px-3 py-2 text-sm font-bold text-primary">{t("profileSaved")}</p>}
-      {error && <p className="mt-3 text-sm text-red-600 dark:text-red-400">{error}</p>}
+      {error && <p className="mt-3 text-sm text-danger">{error}</p>}
       {!loaded ? (
         <p className="mt-2 text-sm text-muted">{t("loading")}</p>
       ) : (

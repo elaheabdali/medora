@@ -30,6 +30,17 @@ export const USERS: User[] = [
     name: { fa: "نگار کریمی", en: "Negar Karimi" },
   },
   {
+    // Phase 10: a second demo patient — a waitlist is a queue, so the
+    // E2E waitlist test needs one patient to fill a day and another
+    // to wait for it. Deliberately NOT in DEMO_ACCOUNTS, so the login
+    // page keeps its four one-click buttons; this account signs in
+    // through the manual OTP form (demo code shown on the page).
+    id: "u_patient2",
+    phone: "09120000005",
+    role: "patient",
+    name: { fa: "کیان احمدی", en: "Kian Ahmadi" },
+  },
+  {
     id: "u_doctor",
     phone: "09120000002",
     role: "doctor",

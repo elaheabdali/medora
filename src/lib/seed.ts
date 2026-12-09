@@ -490,6 +490,21 @@ export function setDoctorActive(doctorId: string, active: boolean): Doctor | und
   return doctor;
 }
 
+/**
+ * Phase 10: fold one verified review into the doctor's live rating
+ * aggregate (the seed rating/count is the historical baseline — see
+ * lib/reviews.ts). The caller owns the arithmetic; this only writes
+ * the record and fires the write-through hook.
+ */
+export function updateDoctorRating(doctorId: string, rating: number, reviewsCount: number): Doctor | undefined {
+  const doctor = DOCTORS.find((d) => d.id === doctorId);
+  if (!doctor) return undefined;
+  doctor.rating = rating;
+  doctor.reviewsCount = reviewsCount;
+  directoryChanged();
+  return doctor;
+}
+
 export interface ClinicSettingsPatch {
   name?: LocalizedText;
   address?: LocalizedText;

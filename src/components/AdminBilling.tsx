@@ -80,7 +80,7 @@ export function AdminBilling() {
       <p className="mt-2 text-sm leading-6 text-muted">{t("billingSubtitle")}</p>
 
       {failed ? (
-        <p className="mt-3 text-sm text-red-600 dark:text-red-400">{t("errors.generic")}</p>
+        <p className="mt-3 text-sm text-danger">{t("errors.generic")}</p>
       ) : data === null ? (
         <p className="mt-3 text-sm text-muted">{t("loading")}</p>
       ) : (

@@ -3,6 +3,7 @@ import { getTranslations, setRequestLocale } from "next-intl/server";
 import { Suspense } from "react";
 import { DoctorCard } from "@/components/DoctorCard";
 import { DoctorsFilters } from "@/components/DoctorsFilters";
+import { EmptyState } from "@/components/EmptyState";
 import { SiteFooter } from "@/components/SiteFooter";
 import { SiteHeader } from "@/components/SiteHeader";
 import { SmartSuggestions } from "@/components/SmartSuggestions";
@@ -47,9 +48,8 @@ export default async function DoctorsPage({
         </p>
 
         {doctors.length === 0 ? (
-          <div className="mt-4 flex flex-col items-center rounded-3xl border border-dashed border-border bg-surface px-4 py-16 text-center">
-            <SearchX className="h-10 w-10 text-muted" />
-            <p className="mt-3 max-w-md text-sm leading-6 text-muted">{t("noResults")}</p>
+          <div className="mt-4">
+            <EmptyState icon={<SearchX className="h-6 w-6" />} title={t("noResults")} />
           </div>
         ) : (
           <div className="mt-4 grid gap-4 md:grid-cols-2">

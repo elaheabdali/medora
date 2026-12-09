@@ -101,4 +101,8 @@ export const RATE_LIMITS = {
   aiTriage: { limit: 20, windowMs: 60 * 1000 },
   /** AI summary previews: 20 per IP per minute. */
   aiSummary: { limit: 20, windowMs: 60 * 1000 },
+  /** Review writes: 20 per IP per minute. */
+  reviews: { limit: 20, windowMs: 60 * 1000 },
+  /** Waitlist joins/leaves: 20 per IP per minute. */
+  waitlist: { limit: 20, windowMs: 60 * 1000 },
 } as const;

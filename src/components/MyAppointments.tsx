@@ -1,14 +1,16 @@
 "use client";
 
-import { CalendarX, CheckCircle2, CreditCard, MoveRight, Video, MapPin } from "lucide-react";
+import { CalendarX, CheckCircle2, CreditCard, MoveRight, Star, Video, MapPin } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { Link } from "@/i18n/navigation";
 import { isPayableAppointment } from "@/lib/booking";
 import { dateKeyOf, formatDate, formatTime, formatWeekday, parseDateKey } from "@/lib/dates";
 import { Badge, Card } from "./ui/Card";
 import { Button, ButtonLink } from "./ui/Button";
+import { EmptyState } from "./EmptyState";
+import { ReviewForm } from "./DoctorReviews";
+import { WaitlistSection } from "./WaitlistSection";
 
 /**
  * My appointments (Phase 3 booking surface inside the patient panel).
@@ -73,6 +75,7 @@ const ERROR_KEYS = [
 export function MyAppointments() {
   const t = useTranslations("Booking");
   const tb = useTranslations("Billing");
+  const tr = useTranslations("Reviews");
   const tv = useTranslations("Visit");
   const locale = useLocale();
   const loc = locale as "fa" | "en";
@@ -84,6 +87,13 @@ export function MyAppointments() {
   const [notice, setNotice] = useState(false);
 
   const [busyId, setBusyId] = useState<string | null>(null);
+
+  // Phase 10: which completed visits already have a review (from
+  // GET /api/patient/reviews), so the "rate this visit" prompt only
+  // shows where a review is still possible; reviewingId opens the
+  // form inline for one appointment at a time.
+  const [reviewedIds, setReviewedIds] = useState<Set<string> | null>(null);
+  const [reviewingId, setReviewingId] = useState<string | null>(null);
 
   // Returning from the gateway: ?payment=success|failed (the callback
   // has already settled server-side; this only drives the banner).
@@ -119,6 +129,20 @@ export function MyAppointments() {
     }
   }, [t]);
 
+  const loadReviewed = useCallback(async () => {
+    try {
+      const res = await fetch("/api/patient/reviews");
+      if (!res.ok) {
+        setReviewedIds(new Set());
+        return;
+      }
+      const data = (await res.json()) as { reviews: { appointmentId: string }[] };
+      setReviewedIds(new Set(data.reviews.map((r) => r.appointmentId)));
+    } catch {
+      setReviewedIds(new Set());
+    }
+  }, []);
+
   /* Initial load: fetch inside the effect, set state only in callbacks. */
   useEffect(() => {
     let cancelled = false;
@@ -137,6 +161,24 @@ export function MyAppointments() {
       cancelled = true;
     };
   }, [t]);
+
+  // Phase 10: the reviewed-visit set loads alongside the list so the
+  // review prompt is accurate on first paint. (Inline fetch with a
+  // cancelled flag — the same pattern as the appointments load above.)
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/patient/reviews")
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error("load"))))
+      .then((data: { reviews: { appointmentId: string }[] }) => {
+        if (!cancelled) setReviewedIds(new Set(data.reviews.map((r) => r.appointmentId)));
+      })
+      .catch(() => {
+        if (!cancelled) setReviewedIds(new Set());
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const isPast = (a: AppointmentView) => {
     const day = parseDateKey(a.date);
@@ -264,8 +306,9 @@ export function MyAppointments() {
   }
 
   return (
-    <Card className="mt-5 p-6">
-      <h2 className="text-lg font-black">{t("myTitle")}</h2>
+    <>
+      <Card className="mt-5 p-6">
+        <h2 className="text-lg font-black">{t("myTitle")}</h2>
       {notice && (
         <p className="mt-3 flex items-center gap-2 rounded-xl bg-primary-muted px-3 py-2 text-sm font-bold text-primary">
           <CheckCircle2 className="h-4 w-4" />
@@ -279,16 +322,21 @@ export function MyAppointments() {
         </p>
       )}
       {payNotice === "failed" && (
-        <p className="mt-3 text-sm text-red-600 dark:text-red-400">{tb("paymentFailed")}</p>
+        <p className="mt-3 text-sm text-danger">{tb("paymentFailed")}</p>
       )}
-      {error && <p className="mt-3 text-sm text-red-600 dark:text-red-400">{error}</p>}
+      {error && <p className="mt-3 text-sm text-danger">{error}</p>}
       {appointments.length === 0 ? (
-        <p className="mt-3 leading-7 text-muted">
-          {t("myEmpty")}{" "}
-          <Link href="/doctors" className="font-bold text-primary">
-            {t("doctor")}…
-          </Link>
-        </p>
+        <div className="mt-4">
+          <EmptyState
+            icon={<CalendarX className="h-6 w-6" />}
+            title={t("myEmpty")}
+            action={
+              <ButtonLink href="/doctors" size="sm">
+                {t("doctor")}…
+              </ButtonLink>
+            }
+          />
+        </div>
       ) : (
         <ul className="mt-4 space-y-3">
           {appointments.map((a) => {
@@ -430,11 +478,33 @@ export function MyAppointments() {
                     </div>
                   </div>
                 )}
+                {/* Phase 10: verified review prompt — only for a
+                    completed visit that has no review yet. */}
+                {a.status === "completed" && reviewedIds && !reviewedIds.has(a.id) && (
+                  <div className="mt-3">
+                    {reviewingId === a.id ? (
+                      <ReviewForm
+                        doctorId={a.doctorId}
+                        visits={[{ appointmentId: a.id, dateKey: a.date, time: a.time }]}
+                        onSubmitted={() => {
+                          setReviewingId(null);
+                          void loadReviewed();
+                        }}
+                      />
+                    ) : (
+                      <Button size="sm" variant="outline" onClick={() => setReviewingId(a.id)}>
+                        <Star className="h-4 w-4" />
+                        {tr("rateVisit")}
+                      </Button>
+                    )}
+                  </div>
+                )}
               </li>
             );
           })}
         </ul>
       )}
     </Card>
-  );
+    <WaitlistSection />
+  </>);
 }

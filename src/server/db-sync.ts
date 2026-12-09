@@ -10,6 +10,8 @@ import {
 } from "@/lib/patient";
 import { VISIT_APPOINTMENT_ID } from "@/lib/patient-seed";
 import { paymentIntentStore, paymentLedger, type LedgerEntry, type PaymentIntent } from "@/lib/payments";
+import { reviewStore, type DoctorReview } from "@/lib/reviews";
+import { waitlistStore, type WaitlistEntry } from "@/lib/waitlist";
 import {
   CLINICS,
   DOCTORS,
@@ -739,6 +741,52 @@ function persistOtp(): void {
   });
 }
 
+/** Phase 10: verified doctor reviews (whole-table upserts). */
+function persistReviews(): void {
+  const prisma = getPrisma();
+  if (!prisma) return;
+  enqueue("reviews", async () => {
+    for (const review of reviewStore.all()) {
+      await prisma.doctorReview.upsert({
+        where: { appointmentId: review.appointmentId },
+        update: { rating: review.rating, comment: review.comment },
+        create: {
+          id: review.id,
+          doctorId: review.doctorId,
+          patientId: review.patientId,
+          appointmentId: review.appointmentId,
+          rating: review.rating,
+          comment: review.comment,
+          createdAt: BigInt(review.createdAt),
+        },
+      });
+    }
+  });
+}
+
+/** Phase 10: waitlist entries (whole-table upserts; status changes persist too). */
+function persistWaitlist(): void {
+  const prisma = getPrisma();
+  if (!prisma) return;
+  enqueue("waitlist", async () => {
+    for (const entry of waitlistStore.all()) {
+      await prisma.waitlistEntry.upsert({
+        where: { id: entry.id },
+        update: { status: entry.status, notifiedAt: entry.notifiedAt !== undefined ? BigInt(entry.notifiedAt) : null },
+        create: {
+          id: entry.id,
+          doctorId: entry.doctorId,
+          dateKey: entry.dateKey,
+          patientId: entry.patientId,
+          status: entry.status,
+          createdAt: BigInt(entry.createdAt),
+          notifiedAt: entry.notifiedAt !== undefined ? BigInt(entry.notifiedAt) : null,
+        },
+      });
+    }
+  });
+}
+
 /* ------------------------------------------------------------------ */
 /* Hydration + hook registration                                       */
 /* ------------------------------------------------------------------ */
@@ -870,12 +918,39 @@ export function initDb(): Promise<void> {
         };
         aiSummaryStore.restore(summary);
       }
-      const [dbNotifications, dbRooms, dbMessages, dbOtp] = await Promise.all([
+      const [dbNotifications, dbRooms, dbMessages, dbOtp, dbReviews, dbWaitlist] = await Promise.all([
         prisma.notification.findMany(),
         prisma.visitRoom.findMany(),
         prisma.chatMessage.findMany({ orderBy: { createdAt: "asc" } }),
         prisma.otpChallenge.findMany(),
+        prisma.doctorReview.findMany(),
+        prisma.waitlistEntry.findMany(),
       ]);
+      // Phase 10: verified reviews and waitlist entries back into the cache.
+      for (const row of dbReviews) {
+        const review: DoctorReview = {
+          id: row.id,
+          doctorId: row.doctorId,
+          patientId: row.patientId,
+          appointmentId: row.appointmentId,
+          rating: row.rating,
+          comment: row.comment,
+          createdAt: Number(row.createdAt),
+        };
+        reviewStore.restore(review);
+      }
+      for (const row of dbWaitlist) {
+        const entry: WaitlistEntry = {
+          id: row.id,
+          doctorId: row.doctorId,
+          dateKey: row.dateKey,
+          patientId: row.patientId,
+          status: row.status as WaitlistEntry["status"],
+          createdAt: Number(row.createdAt),
+          notifiedAt: row.notifiedAt !== null ? Number(row.notifiedAt) : undefined,
+        };
+        waitlistStore.restore(entry);
+      }
       for (const row of dbNotifications) {
         const notification: PatientNotification = {
           id: row.id,
@@ -939,6 +1014,8 @@ export function initDb(): Promise<void> {
       aiSummaryStore.onWrite = persistPatient;
       notificationStore.onWrite = persistPatient;
       visitRoomStore.onWrite = persistVisits;
+      reviewStore.onWrite = persistReviews;
+      waitlistStore.onWrite = persistWaitlist;
       setOtpOnWrite(persistOtp);
 
       // First boot against an empty database: the in-memory seed data

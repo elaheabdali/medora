@@ -327,7 +327,9 @@ export type NotificationType =
   | "payment_refunded"
   // Phase 7 producers: the telehealth visit room going live / ending.
   | "visit_started"
-  | "visit_ended";
+  | "visit_ended"
+  // Phase 10 producer: a waitlisted slot opened up.
+  | "waitlist_slot_open";
 
 export interface PatientNotification {
   id: string;

@@ -43,17 +43,17 @@ export function ClinicLeadForm() {
       <div>
         <FieldLabel htmlFor="lead-clinic">{t("clinicName")}</FieldLabel>
         <Input id="lead-clinic" {...register("clinicName")} aria-invalid={!!errors.clinicName} />
-        {errors.clinicName && <p className="mt-1 text-xs font-semibold text-red-600">{t("required")}</p>}
+        {errors.clinicName && <p className="mt-1 text-xs font-semibold text-danger">{t("required")}</p>}
       </div>
       <div>
         <FieldLabel htmlFor="lead-name">{t("contactName")}</FieldLabel>
         <Input id="lead-name" {...register("contactName")} aria-invalid={!!errors.contactName} />
-        {errors.contactName && <p className="mt-1 text-xs font-semibold text-red-600">{t("required")}</p>}
+        {errors.contactName && <p className="mt-1 text-xs font-semibold text-danger">{t("required")}</p>}
       </div>
       <div>
         <FieldLabel htmlFor="lead-phone">{t("phone")}</FieldLabel>
         <Input id="lead-phone" inputMode="tel" {...register("phone")} aria-invalid={!!errors.phone} />
-        {errors.phone && <p className="mt-1 text-xs font-semibold text-red-600">{t("phoneInvalid")}</p>}
+        {errors.phone && <p className="mt-1 text-xs font-semibold text-danger">{t("phoneInvalid")}</p>}
       </div>
       <Button type="submit" variant="accent" className="w-full" disabled={isSubmitting}>
         {t("submit")}

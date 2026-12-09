@@ -12,7 +12,7 @@ export default async function TermsPage({ params }: { params: Promise<{ locale: 
   return (
     <main className="mx-auto max-w-3xl px-4 py-12">
       <h1 className="text-3xl font-black">{t("termsTitle")}</h1>
-      <p className="mt-4 rounded-2xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 leading-7 font-bold">
+      <p className="mt-4 rounded-2xl border border-accent/40 bg-accent-muted px-4 py-3 leading-7 font-bold">
         {t("termsIntro")}
       </p>
       <section className="mt-8 space-y-6 leading-7">

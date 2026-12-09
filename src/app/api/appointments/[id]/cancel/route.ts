@@ -3,6 +3,7 @@ import { appointmentStore } from "@/lib/booking";
 import { notifyAppointmentEvent } from "@/lib/patient-seed";
 import { bookingErrorResponse, requirePatient } from "@/server/booking-api";
 import { refundIfPaid } from "@/server/payments-service";
+import { notifyWaitlistSlotOpened } from "@/server/waitlist-api";
 
 /**
  * POST /api/appointments/:id/cancel
@@ -21,6 +22,8 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
     const appointment = appointmentStore.cancel(id, auth.user.id);
     notifyAppointmentEvent("appointment_cancelled", appointment);
     const refund = refundIfPaid(appointment);
+    // Phase 10: the freed slot may be what a waitlisted patient queued for.
+    notifyWaitlistSlotOpened(appointment.doctorId, appointment.dateKey);
     return NextResponse.json({
       ok: true,
       id: appointment.id,

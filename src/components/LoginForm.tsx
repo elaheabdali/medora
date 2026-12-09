@@ -141,13 +141,13 @@ export function LoginForm() {
             </label>
             <input id="phone" dir="ltr" inputMode="tel" className={inputClass} {...phoneForm.register("phone")} />
             {phoneForm.formState.errors.phone && (
-              <p className="mt-1 text-sm text-red-600 dark:text-red-400">{t("phoneInvalid")}</p>
+              <p className="mt-1 text-sm text-danger">{t("phoneInvalid")}</p>
             )}
             <button type="submit" className={buttonClass} disabled={phoneForm.formState.isSubmitting}>
               {t("requestCode")}
             </button>
             {phoneError && (
-              <p className="mt-3 text-sm text-red-600 dark:text-red-400">
+              <p className="mt-3 text-sm text-danger">
                 {phoneError === "unknown_user"
                   ? t("unknownUser")
                   : phoneError === "rate_limited"
@@ -170,7 +170,7 @@ export function LoginForm() {
             </label>
             <input id="code" dir="ltr" inputMode="numeric" className={inputClass} {...codeForm.register("code")} />
             {codeForm.formState.errors.code && (
-              <p className="mt-1 text-sm text-red-600 dark:text-red-400">{t("codeRequired")}</p>
+              <p className="mt-1 text-sm text-danger">{t("codeRequired")}</p>
             )}
             {demoCode && (
               <p className="mt-3 rounded-xl bg-accent-muted px-3 py-2 text-sm font-bold text-foreground">
@@ -184,7 +184,7 @@ export function LoginForm() {
         )}
       </AnimatePresence>
 
-      {serverError && <p className="mt-3 text-sm text-red-600 dark:text-red-400">{t("error")}</p>}
+      {serverError && <p className="mt-3 text-sm text-danger">{t("error")}</p>}
 
       <div className="mt-6 border-t border-border pt-5">
         <p className="text-sm font-bold">{t("demoTitle")}</p>
@@ -208,7 +208,7 @@ export function LoginForm() {
             );
           })}
         </div>
-        {demoError && <p className="mt-3 text-sm text-red-600 dark:text-red-400">{t("demoError")}</p>}
+        {demoError && <p className="mt-3 text-sm text-danger">{t("demoError")}</p>}
       </div>
     </div>
   );

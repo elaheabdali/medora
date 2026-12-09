@@ -634,5 +634,77 @@
       "rate_limited": "Too many requests. Wait a moment and try again.",
       "llm_not_configured": "No AI provider is configured. The demo engine is available."
     }
+  },
+  "Reviews": {
+    "title": "Patient reviews",
+    "subtitle": "Only patients with a completed visit with this doctor can leave a review.",
+    "average": "Average rating",
+    "count": "reviews",
+    "empty": "No reviews for this doctor yet.",
+    "yourRating": "Your rating",
+    "comment": "Your review (optional)",
+    "commentPlaceholder": "Write about your visit…",
+    "submit": "Submit review",
+    "submitting": "Submitting…",
+    "done": "Your review was submitted.",
+    "rateVisit": "Rate this visit",
+    "chooseVisit": "Visit",
+    "verified": "Verified visit",
+    "errors": {
+      "not_completed": "You can only review after the visit is completed.",
+      "already_reviewed": "You already reviewed this visit.",
+      "not_owner": "This appointment is not yours.",
+      "not_found": "Doctor or appointment not found.",
+      "invalid_rating": "Rating must be between 1 and 5.",
+      "invalid_comment": "Your review is too long.",
+      "generic": "Could not submit the review. Try again."
+    },
+    "starsAria": "{n, plural, =1 {# star} other {# stars}}"
+  },
+  "Waitlist": {
+    "join": "Join waitlist",
+    "joining": "Joining…",
+    "joined": "You are on the waitlist; we will let you know as soon as a slot opens.",
+    "leave": "Leave waitlist",
+    "leaving": "Leaving…",
+    "left": "You left the waitlist.",
+    "myWaitlist": "My waitlist",
+    "empty": "You are not on any waitlist.",
+    "waiting": "Waiting",
+    "notified": "A slot opened — book it now",
+    "bookNow": "Book appointment",
+    "doctor": "Doctor",
+    "date": "Day",
+    "errors": {
+      "slots_available": "This day still has free slots; book one directly.",
+      "already_waiting": "You are already on the waitlist for this day.",
+      "already_booked": "You already have an appointment that day.",
+      "not_working_day": "The doctor does not work on this day.",
+      "date_in_past": "This day is in the past.",
+      "doctor_inactive": "This doctor is currently inactive.",
+      "not_found": "Waitlist entry not found.",
+      "not_owner": "This entry is not yours.",
+      "generic": "Could not complete the action. Try again."
+    }
+  },
+  "Analytics": {
+    "title": "Clinic performance",
+    "subtitle": "Based on the clinic's real appointments and payments.",
+    "days7": "Last 7 days",
+    "days30": "Last 30 days",
+    "days90": "Last 90 days",
+    "revenue": "Revenue (Toman)",
+    "revenueNote": "Successful visit fees, minus refunds",
+    "refunded": "Refunded",
+    "paidVisits": "Paid visits",
+    "appointments": "Appointments",
+    "completed": "Completed visits",
+    "fillRate": "Booking fill rate",
+    "fillRateNote": "{taken} of {offered} offered slots held",
+    "noSlots": "No slots were offered in this period.",
+    "topDoctors": "Most popular doctors",
+    "weeklyTrend": "Last 7 days trend",
+    "visits": "visits",
+    "noData": "No data in this period."
   }
 }

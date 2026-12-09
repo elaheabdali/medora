@@ -2,6 +2,7 @@ import { ArrowLeft, Building2, Clock, MapPin, Phone, ShieldCheck, Star, Video, W
 import { notFound } from "next/navigation";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { BookingCalendar } from "@/components/BookingCalendar";
+import { DoctorReviewsSection } from "@/components/DoctorReviews";
 import { SiteFooter } from "@/components/SiteFooter";
 import { SiteHeader } from "@/components/SiteHeader";
 import { Badge, Card } from "@/components/ui/Card";
@@ -115,6 +116,8 @@ export default async function DoctorDetailPage({
                 {t("clinicRating")}: {clinic.rating.toFixed(1)}
               </p>
             </Card>
+
+            <DoctorReviewsSection doctorId={doctor.id} />
           </div>
 
           <Card className="h-fit p-6">

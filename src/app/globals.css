@@ -23,6 +23,7 @@
   --accent: #d97706;
   --accent-foreground: #ffffff;
   --accent-muted: #fdf0dc;
+  --danger: #dc2626;
   --ring: #0f766e;
 }
 
@@ -39,6 +40,7 @@
   --accent: #f59e0b;
   --accent-foreground: #231703;
   --accent-muted: #3d2c07;
+  --danger: #f87171;
   --ring: #2dd4bf;
 }
 
@@ -55,6 +57,7 @@
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent-muted: var(--accent-muted);
+  --color-danger: var(--danger);
   --color-ring: var(--ring);
   --font-sans: "Inter", "Vazirmatn", system-ui, sans-serif;
 }

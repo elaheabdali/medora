@@ -486,7 +486,7 @@ export function DoctorPanel() {
   return (
     <>
       {notice && <p className="mt-5 rounded-xl bg-primary-muted px-3 py-2 text-sm font-bold text-primary">{notice}</p>}
-      {error && <p className="mt-3 text-sm text-red-600 dark:text-red-400">{error}</p>}
+      {error && <p className="mt-3 text-sm text-danger">{error}</p>}
       {savedSummary && (
         <Card className="mt-5 p-6">
           <AiVisitSummary content={savedSummary} />

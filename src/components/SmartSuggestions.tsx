@@ -169,7 +169,7 @@ export function SmartSuggestions() {
         </Button>
       </div>
 
-      {error && <p className="mt-3 text-sm text-red-600 dark:text-red-400">{error}</p>}
+      {error && <p className="mt-3 text-sm text-danger">{error}</p>}
 
       {results !== null && (
         <div className="mt-5">
@@ -196,7 +196,7 @@ export function SmartSuggestions() {
                           {td("toman")}
                         </p>
                         <p className="mt-1 flex items-center gap-1 text-sm font-semibold">
-                          <Star className="h-4 w-4 fill-amber-400 text-amber-400" />
+                          <Star className="h-4 w-4 fill-accent text-accent" />
                           {doctor.rating} · {doctor.reviewsCount} {td("reviews")}
                           {day && suggestion.earliestSlot
                             ? ` · ${t("suggestionsEarliest")}: ${formatDate(day, loc)} ${formatTime(suggestion.earliestSlot.time, loc)}`

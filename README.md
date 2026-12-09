@@ -488,6 +488,64 @@ the same honesty as the simulated payment gateway.
   (`src/server/db-sync.ts`); migration `0003_ai_summaries`
   applied to the real Neon database.
 
+## Phase 10 — what is in this build
+
+Ratings & reviews, waitlist, clinic analytics, and dark mode +
+UI polish — all bilingual (FA/EN, RTL/LTR) and all on real data,
+never invented numbers.
+
+- **Ratings & reviews** (`src/lib/reviews.ts`,
+  `DoctorReviewsSection` on the doctor page,
+  `GET/POST /api/doctors/:id/reviews`,
+  `GET /api/patient/reviews`, patient-only POST, 20/min rate
+  limit): a patient rates (1–5 stars) and reviews a doctor ONLY
+  after a completed visit with that doctor — one review per
+  visit, verified server-side from the session (wrong doctor →
+  `404`, not completed → `409`, duplicate → `409`). The live
+  average + count (seed baseline folded with every verified
+  review) shows on doctor cards and the doctor page, with a
+  1–5 distribution; the same aggregate feeds the Phase 9
+  smart-suggestions scorer, which already reads `doctor.rating`.
+- **Waitlist** (`src/lib/waitlist.ts`, `WaitlistButton` in the
+  booking calendar, `WaitlistSection` in "My appointments",
+  `GET/POST /api/waitlist`, `DELETE /api/waitlist/:id`,
+  patient-only writes, 20/min): when a doctor's day is fully
+  booked the calendar offers the waitlist instead of a dead end.
+  One entry per patient per doctor per day (a second join is
+  `409 already_waiting`); joining needs a working day, in the
+  future, with no free slot and no booking of your own that day.
+  When a slot opens — cancellation, reschedule, or a new
+  working-hours slot — every waiter is notified through the
+  existing notification/SSE system (`waitlist_slot_open`) and
+  the panel shows "book it now" with a direct booking link;
+  booking the day marks the entry booked.
+- **Clinic analytics** (`src/lib/analytics.ts`,
+  `ClinicAnalytics` at the top of the clinic panel,
+  `GET /api/clinic/analytics?days=7|30|90`, secretary sees
+  their own clinic, admin names one): ledger revenue from
+  succeeded visit fees minus refunds, paid/completed visit
+  counts, booking fill rate from the weekly schedules (days
+  that have started only), most popular doctors by
+  completed+booked with paid-fee revenue, and a 7-day trend.
+  Plain div-bar charts, no new dependency; every number comes
+  from the API.
+- **Dark mode + UI polish**: dark mode already existed
+  (`next-themes`, `ThemeToggle` in the header, full dark
+  tokens in `globals.css`) — Phase 10 finished it: a `--danger`
+  token replaces every hardcoded `text-red-*`/`bg-red-*`/
+  `bg-amber-*` class repo-wide, so errors, the triage emergency
+  bubble and the demo banners read in both themes; one shared
+  `EmptyState` (doctors no-results, empty appointments,
+  waitlist, reviews); the new sections use the existing `Reveal`
+  motion. A second demo patient (`09120000005`, Kian Ahmadi)
+  was added to the user seed for the waitlist flow — not a
+  one-click demo account, so the login page keeps its four
+  buttons; it signs in through the manual OTP form.
+- **Persistence**: `DoctorReview` and `WaitlistEntry` models +
+  migration `0004_reviews_waitlist`, applied to the real Neon
+  database; the same write-through + startup hydration as the
+  other stores (`src/server/db-sync.ts`).
+
 ## Stack
 
 Next.js · React · TypeScript (strict) · Tailwind CSS · next-intl ·
@@ -503,6 +561,37 @@ npm test           # unit tests
 npm run build      # production build
 npm run start      # production server
 ```
+
+## Verification (Phase 10, measured)
+
+- Unit tests: **293 passed / 293** (Vitest, 24 files) — including
+  8 review-eligibility tests (own completed visit only, one per
+  visit, rating 1–5, comment ≤ 500 chars, live aggregate folding),
+  7 waitlist-rule tests (full day only, no duplicate, no booking
+  of your own that day, notify on open), 6 analytics-aggregation
+  tests (ledger revenue minus refunds, fill rate, top doctors,
+  7-day trend), and 2 presenter tests locking that the patient's
+  own review list carries the appointment id while the public list
+  omits it.
+- `npm run typecheck` — clean. `npm run lint` — zero errors.
+- Production build — passes.
+- Playwright E2E: **27 passed / 27** (Chromium, including the 3
+  auth-setup logins) — the 20 from Phases 8–9 plus 7 Phase 10
+  tests: a patient rates a completed visit in "My appointments"
+  and the review appears on the doctor page with the verified
+  badge; a review for a not-completed visit is rejected `409`;
+  the same visit cannot be reviewed twice `409`; a review for
+  another doctor's visit is rejected `404`; a second patient
+  joins a full day's waitlist, a duplicate join is `409`, and
+  cancelling one booking notifies them (`waitlist_slot_open`)
+  with a "book it now" link; the secretary panel renders real
+  Pars-clinic numbers (API counts ≥ the seeded completed+paid
+  visit, fill rate present); the header theme toggle switches to
+  dark and stays dark across reload.
+- Neon: migration `0004_reviews_waitlist` applied (`prisma migrate
+  deploy` through the tunnel); `prisma migrate status` reports the
+  schema up to date (4 migrations); both new tables exist and are
+  empty on first deploy.
 
 ## Verification (Phase 9, measured)
 
@@ -674,7 +763,8 @@ roles ✓ · Phase 3: Jalali booking engine ✓ · Phase 4: patient panel +
 medical record + live reminders ✓ · Phase 5: doctor/clinic panels ✓ ·
 Phase 6: payments + clinic subscriptions ✓ · Phase 7: telehealth
 visit room ✓ · Phase 8: hardening + launch ✓ · Phase 9: AI triage,
-smart matching + visit summaries ✓.
+smart matching + visit summaries ✓ · Phase 10: ratings & reviews,
+waitlist, clinic analytics, dark mode + polish ✓.
 
 ## License
 

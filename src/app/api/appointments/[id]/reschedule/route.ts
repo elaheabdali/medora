@@ -4,6 +4,7 @@ import { appointmentStore } from "@/lib/booking";
 import { notifyAppointmentEvent } from "@/lib/patient-seed";
 import { getClinic, getDoctor, getSpecialty } from "@/lib/seed";
 import { bookingErrorResponse, requirePatient } from "@/server/booking-api";
+import { notifyWaitlistSlotOpened } from "@/server/waitlist-api";
 
 /**
  * POST /api/appointments/:id/reschedule  { date, time, visitType? }
@@ -29,12 +30,19 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     return NextResponse.json({ error: "invalid_input" }, { status: 400 });
   }
   try {
+    // The old slot is freed by the move — capture its day first, the
+    // reschedule returns the updated appointment.
+    const oldDateKey = appointmentStore.getById(id)?.dateKey;
     const appointment = appointmentStore.reschedule(id, auth.user.id, {
       dateKey: parsed.data.date,
       time: parsed.data.time,
       visitType: parsed.data.visitType,
     });
     notifyAppointmentEvent("appointment_rescheduled", appointment);
+    // Phase 10: the freed slot may be what a waitlisted patient queued for.
+    if (oldDateKey && oldDateKey !== appointment.dateKey) {
+      notifyWaitlistSlotOpened(appointment.doctorId, oldDateKey);
+    }
     const doctor = getDoctor(appointment.doctorId);
     return NextResponse.json({
       appointment: {

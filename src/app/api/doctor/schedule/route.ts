@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireDoctorProfile, updateOwnSchedule } from "@/lib/staff";
 import { presentStaffAppointment, requireRoleUser, staffErrorResponse } from "@/server/staff-api";
+import { notifyWaitlistForDoctor } from "@/server/waitlist-api";
 
 /**
  * Doctor working hours.
@@ -57,6 +58,8 @@ export async function PUT(req: Request) {
       return NextResponse.json({ error: "forbidden" }, { status: 403 });
     }
     const result = updateOwnSchedule(auth.user, parsed.data.days);
+    // Phase 10: new working hours can open slots waitlisted patients queued for.
+    notifyWaitlistForDoctor(doctor.id);
     return NextResponse.json({
       schedule: result.schedule,
       affectedBookings: result.affectedBookings.map(presentStaffAppointment),

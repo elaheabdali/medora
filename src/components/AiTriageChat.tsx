@@ -179,7 +179,7 @@ export function AiTriageChat() {
                 message.role === "user"
                   ? "max-w-[85%] rounded-2xl rounded-ee-sm bg-primary px-3.5 py-2.5 text-sm leading-6 text-white"
                   : message.redFlag
-                    ? "max-w-[95%] rounded-2xl rounded-es-sm border border-red-300 bg-red-50 px-3.5 py-2.5 text-sm leading-6 text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200"
+                    ? "max-w-[95%] rounded-2xl rounded-es-sm border border-danger/40 bg-danger/10 px-3.5 py-2.5 text-sm leading-6 text-danger"
                     : "max-w-[85%] rounded-2xl rounded-es-sm bg-surface-muted px-3.5 py-2.5 text-sm leading-6"
               }
             >
@@ -237,7 +237,7 @@ export function AiTriageChat() {
         </div>
       )}
 
-      {error && <p className="mt-3 text-sm text-red-600 dark:text-red-400">{error}</p>}
+      {error && <p className="mt-3 text-sm text-danger">{error}</p>}
 
       <form
         className="mt-4 flex gap-2"

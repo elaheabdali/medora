@@ -371,7 +371,7 @@ export function VisitRoom({ appointmentId }: { appointmentId: string }) {
     return (
       <Card className="p-6">
         <h1 className="text-xl font-black">{t("title")}</h1>
-        <p className="mt-3 text-sm text-red-600 dark:text-red-400">{errorMessage(loadError)}</p>
+        <p className="mt-3 text-sm text-danger">{errorMessage(loadError)}</p>
         <div className="mt-4">
           <Link href="/panel/patient" className="text-sm font-bold text-primary">
             {t("backToPanel")}
@@ -465,7 +465,7 @@ export function VisitRoom({ appointmentId }: { appointmentId: string }) {
           <Badge tone="accent">{t("simulatedBadge")}</Badge>
         </div>
         <p className="mt-3 text-sm leading-6 text-muted">{t("simulatedNote")}</p>
-        {actionError && <p className="mt-3 text-sm text-red-600 dark:text-red-400">{actionError}</p>}
+        {actionError && <p className="mt-3 text-sm text-danger">{actionError}</p>}
       </Card>
 
       {payload.window === "before" && room.status !== "ended" && (

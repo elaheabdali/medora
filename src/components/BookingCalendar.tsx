@@ -18,6 +18,7 @@ import {
 } from "@/lib/dates";
 import type { VisitType } from "@/lib/types";
 import { Button, ButtonLink } from "./ui/Button";
+import { WaitlistButton } from "./WaitlistButton";
 
 /**
  * Booking calendar (Phase 3 UI).
@@ -307,7 +308,7 @@ export function BookingCalendar({
               {t("back")}
             </Button>
           </div>
-          {error && step === "done" && <p className="mt-3 text-sm text-red-600 dark:text-red-400">{error}</p>}
+          {error && step === "done" && <p className="mt-3 text-sm text-danger">{error}</p>}
         </div>
       ) : step === "confirm" ? (
         <div className="mt-5">
@@ -342,7 +343,7 @@ export function BookingCalendar({
               </dd>
             </div>
           </dl>
-          {error && <p className="mt-3 text-sm text-red-600 dark:text-red-400">{error}</p>}
+          {error && <p className="mt-3 text-sm text-danger">{error}</p>}
           <div className="mt-4 flex gap-2">
             <Button onClick={confirmBooking} disabled={busy} className="flex-1">
               {t("confirm")}
@@ -419,7 +420,7 @@ export function BookingCalendar({
                           ? isSelected
                             ? "bg-primary-foreground"
                             : "bg-primary"
-                          : "bg-red-400"
+                          : "bg-danger"
                     }`}
                   />
                 </button>
@@ -496,11 +497,15 @@ export function BookingCalendar({
               </div>
             )}
             {selectedAvail && selectedAvail.free === 0 && slots.length > 0 && (
-              <p className="mt-2 text-xs font-semibold text-red-500">{t("fullyBooked")}</p>
+              <>
+                <p className="mt-2 text-xs font-semibold text-danger">{t("fullyBooked")}</p>
+                {/* Phase 10: a full day offers the waitlist instead of a dead end. */}
+                {me?.role === "patient" && <WaitlistButton doctorId={doctorId} dateKey={selectedKey} />}
+              </>
             )}
           </div>
 
-          {error && <p className="mt-3 text-sm text-red-600 dark:text-red-400">{error}</p>}
+          {error && <p className="mt-3 text-sm text-danger">{error}</p>}
 
           {/* Confirm entry point */}
           <div className="mt-4">
@@ -518,7 +523,7 @@ export function BookingCalendar({
                 </Link>
               </div>
             ) : me.role !== "patient" ? (
-              <p className="text-sm text-red-600 dark:text-red-400">{t("errors.forbidden")}</p>
+              <p className="text-sm text-danger">{t("errors.forbidden")}</p>
             ) : (
               <Button className="w-full" disabled={!selectedTime} onClick={() => setStep("confirm")}>
                 {t("confirmTitle")}
